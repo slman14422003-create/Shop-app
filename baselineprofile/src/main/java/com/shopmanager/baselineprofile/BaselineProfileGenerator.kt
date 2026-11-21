@@ -4,6 +4,7 @@ import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.Until
 import org.junit.Rule
@@ -41,12 +42,21 @@ class BaselineProfileGenerator {
     }
 
     private fun MacrobenchmarkScope.scrollIfPossible() {
-        val list = device.findObject(By.scrollable(true)) ?: return
-        list.setGestureMargin(device.displayWidth / 10)
-        list.fling(Direction.DOWN)
-        device.waitForIdle()
-        list.fling(Direction.UP)
-        device.waitForIdle()
+        repeat(2) {
+            try {
+                val list = device.findObject(By.scrollable(true)) ?: return
+                list.setGestureMargin(device.displayWidth / 10)
+                list.fling(Direction.DOWN)
+                device.waitForIdle()
+                val again = device.findObject(By.scrollable(true)) ?: return
+                again.setGestureMargin(device.displayWidth / 10)
+                again.fling(Direction.UP)
+                device.waitForIdle()
+                return
+            } catch (e: StaleObjectException) {
+                device.waitForIdle()
+            }
+        }
     }
 
     private companion object {
