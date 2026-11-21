@@ -192,12 +192,11 @@ private fun MissingPricesBody(
     onCalc: (String) -> Unit
 ) {
     val currency = AppSettingsState.currencySymbol
-    // الاعتماد على الأسعار المحفوظة فقط: الصف لا يختفي أثناء الكتابة، ويخرج من القائمة بعد الحفظ.
-    val missing = remember(materials, catalogItems, prices) {
+    // كل مواد قائمة النواقص (بدون تكرار) لتعديل أسعارها، سواء كان لها سعر أم لا.
+    val missing = remember(materials, catalogItems) {
         val catalogByName = catalogItems.associateBy { it.name.trim() }
         materials
             .distinctBy { it.name.trim() }
-            .filter { prices.priceOf(it.name) == null }
             .map { m -> catalogByName[m.name.trim()] ?: MaterialCatalogItem(id = m.name, name = m.name) }
     }
     val split = rememberSmartSearchSplit(missing, search) { it.name }
@@ -208,7 +207,7 @@ private fun MissingPricesBody(
     if (filtered.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
             if (search.isNotBlank() && missing.isNotEmpty()) EmptyState(icon = Icons.Default.SearchOff, text = "لا توجد نتائج")
-            else EmptyState(icon = Icons.Default.Sell, text = "لا توجد مواد ناقصة السعر")
+            else EmptyState(icon = Icons.Default.Sell, text = "لا توجد مواد في قائمة النواقص")
         }
         return
     }
