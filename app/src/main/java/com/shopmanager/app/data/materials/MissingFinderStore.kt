@@ -660,7 +660,8 @@ class MissingFinderStore(context: Context) {
         val base = ln(1.0 + s.added) * 3.0 + s.important * 2.5 + recency + due + weekday + hot + stale
         // ردّ "موجودة" يخفض الأولوية بقوة أكبر كلما تكرر.
         val penalty = s.exists.toDouble() / (s.added + s.exists + 1.0) * 3.0 + min(s.skipped, 5) * 0.15
-        return (base * (0.6 + 0.4 * conf) - penalty).coerceAtLeast(0.1)
+        val r = base * (0.6 + 0.4 * conf) - penalty
+        return if (r.isNaN() || r.isInfinite()) 0.1 else r.coerceAtLeast(0.1)
     }
 
     @Synchronized
@@ -686,12 +687,24 @@ class MissingFinderStore(context: Context) {
         return !(recentBurst || weeklyOrMore)
     }
 
-    @Synchronized
     fun suggested(
         items: List<MaterialCatalogItem>,
         limit: Int = 12,
         exclude: Collection<String> = emptyList(),
         frequentOnly: Boolean = false
+    ): List<MaterialCatalogItem> = try {
+        suggestedImpl(items, limit, exclude, frequentOnly).also { dbg("suggested result: ${it.size}") }
+    } catch (t: Throwable) {
+        dbg("suggested FAILED: ${t.javaClass.simpleName}: ${t.message}")
+        emptyList()
+    }
+
+    @Synchronized
+    private fun suggestedImpl(
+        items: List<MaterialCatalogItem>,
+        limit: Int,
+        exclude: Collection<String>,
+        frequentOnly: Boolean
     ): List<MaterialCatalogItem> {
         if (!loaded) { dbg("suggested: store not loaded"); return emptyList() }
         val now = System.currentTimeMillis()
@@ -706,11 +719,14 @@ class MissingFinderStore(context: Context) {
         }
         class Row(val item: MaterialCatalogItem, val score: Double, val tier: Int)
         val rows = ArrayList<Row>()
+        var dbgNoStat = 0
+        var dbgZero = 0
         for (item in items) {
             val k = key(item.name)
             if (k in skip) continue
             val st = statsMap[k]
             val sc = score(st, now)
+            if (st == null) dbgNoStat++ else if (sc <= 0.0) dbgZero++
             if (sc > 0.0) {
                 rows += Row(item, sc + (partnerBoost[k] ?: 0.0), if (isOccasional(st, now)) 1 else 0)
             } else if (st != null && st.added > 0 && isResolved(st) &&
@@ -719,6 +735,7 @@ class MissingFinderStore(context: Context) {
                 rows += Row(item, ln(1.0 + st.added), 2)
             }
         }
+        dbg("suggested rows=${rows.size} noStat=$dbgNoStat zeroScore=$dbgZero")
         return rows
             .sortedWith(
                 compareBy<Row> { if (it.tier == 2) 2 else if (frequentOnly) it.tier else 0 }
