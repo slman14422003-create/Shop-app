@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.shopmanager.app.ui.common.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,6 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shopmanager.app.assistant.AssistantCard
 import com.shopmanager.app.assistant.AssistantMessage
@@ -98,6 +102,16 @@ fun AssistantHomeScreen(
     onNewDebt: () -> Unit,
     onNewMaterial: () -> Unit
 ) {
+    // الاقتراحات الاستباقية تُحسب عند دخول التطبيق. كانت onAppEntered تُستدعى من DashboardScreen
+    // فقط، فمع الواجهة الجديدة (newHome) لا تُنشأ تلك الشاشة وتبقى الاقتراحات فارغة دائماً.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, materialsViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) materialsViewModel.onAppEntered()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val data by assistant.data.collectAsStateWithLifecycle()
     val settings by assistant.settings.collectAsStateWithLifecycle()
     val log by assistant.actionLog.collectAsStateWithLifecycle()
