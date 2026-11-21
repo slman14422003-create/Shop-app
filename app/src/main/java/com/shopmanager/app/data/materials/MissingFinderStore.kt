@@ -721,12 +721,25 @@ class MissingFinderStore(context: Context) {
         val rows = ArrayList<Row>()
         var dbgNoStat = 0
         var dbgZero = 0
+        var dbgAddedZero = 0
+        var dbgResolvedToday = 0
+        var dbgSamples = 0
         for (item in items) {
             val k = key(item.name)
             if (k in skip) continue
             val st = statsMap[k]
             val sc = score(st, now)
-            if (st == null) dbgNoStat++ else if (sc <= 0.0) dbgZero++
+            if (st == null) dbgNoStat++ else if (sc <= 0.0) {
+                dbgZero++
+                if (st.added == 0) dbgAddedZero++
+                else if (isResolved(st) && (now - st.lastResolved) < DAY_MS) dbgResolvedToday++
+                if (dbgSamples < 5) {
+                    dbgSamples++
+                    val la = if (st.lastAdded > 0) ((now - st.lastAdded) / DAY_MS).toString() + "d" else "-"
+                    val lr = if (st.lastResolved > 0) ((now - st.lastResolved) / 3_600_000L).toString() + "h" else "-"
+                    dbg("  sample: added=${st.added} imp=${st.important} exists=${st.exists} lastAdded=$la ago lastResolved=$lr ago")
+                }
+            }
             if (sc > 0.0) {
                 rows += Row(item, sc + (partnerBoost[k] ?: 0.0), if (isOccasional(st, now)) 1 else 0)
             } else if (st != null && st.added > 0 && isResolved(st) &&
@@ -735,7 +748,7 @@ class MissingFinderStore(context: Context) {
                 rows += Row(item, ln(1.0 + st.added), 2)
             }
         }
-        dbg("suggested rows=${rows.size} noStat=$dbgNoStat zeroScore=$dbgZero")
+        dbg("suggested rows=${rows.size} noStat=$dbgNoStat zeroScore=$dbgZero addedZero=$dbgAddedZero resolvedUnder24h=$dbgResolvedToday")
         return rows
             .sortedWith(
                 compareBy<Row> { if (it.tier == 2) 2 else if (frequentOnly) it.tier else 0 }
