@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -103,6 +104,7 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
     var deleteGroupTarget by remember { mutableStateOf<String?>(null) }
     val expanded = remember { mutableStateListOf<String>() }
     var suggestedOpen by rememberSaveable { mutableStateOf(false) }
+    var showDebugLog by remember { mutableStateOf(false) }
     val snackbarHost = remember { SnackbarHostState() }
     val suggested by viewModel.suggestions.collectAsStateWithLifecycle()
 
@@ -202,6 +204,7 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
                             SuggestedCard(
                                 count = suggested.size,
                                 onClick = { suggestedOpen = true },
+                                onLongClick = { showDebugLog = true },
                                 modifier = Modifier.padding(bottom = 4.dp)
                             )
                         }
@@ -283,6 +286,29 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
     // FIX: عند الإغلاق يصير membersTarget = null فيختفي المحتوى فوراً قبل الانزلاق (لوحة فارغة تنزلق).
     var lastMembersTarget by remember { mutableStateOf(membersTarget) }
     SideEffect { if (membersTarget != null) lastMembersTarget = membersTarget }
+    if (showDebugLog) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val logText = remember(showDebugLog) { com.shopmanager.app.data.learning.DebugLog.dump() }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDebugLog = false },
+            title = { Text("سجل الاقتراحات") },
+            text = {
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    Text(logText, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("log", logText))
+                }) { Text("نسخ") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showDebugLog = false }) { Text("إغلاق") }
+            }
+        )
+    }
+
     BackHandler(enabled = suggestedOpen && membersTarget == null) { suggestedOpen = false }
     BackHandler(enabled = membersTarget != null) { membersTarget = null }
     AnimatedVisibility(
@@ -630,14 +656,15 @@ private fun MemberRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SuggestedCard(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SuggestedCard(count: Int, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(horizontal = 14.dp, vertical = 12.dp),

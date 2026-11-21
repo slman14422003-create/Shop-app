@@ -1,7 +1,9 @@
 package com.shopmanager.app.data.materials
 
 import android.content.Context
+import android.util.Log
 import com.shopmanager.app.data.learning.DebouncedTask
+import com.shopmanager.app.data.learning.DebugLog
 import com.shopmanager.app.data.learning.LearningHub
 import com.shopmanager.app.data.retryOnError
 import com.shopmanager.app.ui.common.ArabicText
@@ -106,6 +108,8 @@ class MissingFinderStore(context: Context) {
 
     private val saver = DebouncedTask(1200L) { saveCache() }
 
+    private fun dbg(msg: String) { Log.d(TAG, msg); DebugLog.add(msg) }
+
     private fun key(name: String): String {
         if (keyCache.size > 3000) keyCache.clear()
         return keyCache.getOrPut(name) { ArabicText.normalize(name).take(MAX_KEY) }
@@ -132,14 +136,19 @@ class MissingFinderStore(context: Context) {
                 runCatching { migrateLegacyOnce() }
                 runCatching { withTimeoutOrNull(PURGE_TIMEOUT_MS) { purgeWeekly() } }
             }
-            AiEventSync.listen().retryOnError { }.collect { incoming ->
-                var changed = false
-                synchronized(this@MissingFinderStore) {
-                    ensureLoaded()
-                    for (e in incoming) if (events.put(e.id, e) == null) changed = true
-                    if (changed) rebuildLocked()
+            AiEventSync.listen().retryOnError { dbg("listener error: ${it.javaClass.simpleName}: ${it.message}") }.collect { incoming ->
+                try {
+                    var changed = false
+                    synchronized(this@MissingFinderStore) {
+                        ensureLoaded()
+                        for (e in incoming) if (events.put(e.id, e) == null) changed = true
+                        if (changed) rebuildLocked()
+                        dbg("incoming=${incoming.size} changed=$changed events=${events.size} stats=${statsMap.size}")
+                    }
+                    if (changed) saver.trigger()
+                } catch (t: Throwable) {
+                    dbg("rebuild failed: ${t.javaClass.simpleName}: ${t.message}")
                 }
-                if (changed) saver.trigger()
             }
         }
     }
@@ -684,9 +693,10 @@ class MissingFinderStore(context: Context) {
         exclude: Collection<String> = emptyList(),
         frequentOnly: Boolean = false
     ): List<MaterialCatalogItem> {
-        if (!loaded) return emptyList()
+        if (!loaded) { dbg("suggested: store not loaded"); return emptyList() }
         val now = System.currentTimeMillis()
         val skip = exclude.map { key(it) }.toHashSet()
+        dbg("suggested: items=${items.size} stats=${statsMap.size} pending=${skip.size} matched=${items.count { statsMap.containsKey(key(it.name)) }}")
         val partnerBoost = HashMap<String, Double>()
         for (p in exclude) {
             val m = pairsMap[key(p)] ?: continue
@@ -854,6 +864,7 @@ class MissingFinderStore(context: Context) {
     }
 
     private companion object {
+        const val TAG = "MissingFinder"
         const val KEY_LEGACY_STATS = "stats_json"
         const val KEY_MIGRATED = "events_migrated_v1"
         const val KEY_PURGE_AT = "events_purge_at"
