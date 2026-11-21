@@ -54,23 +54,48 @@ internal fun ExportShareChoiceDialog(
             val debtsState = debtsViewModel.uiState.value
             val materialsState = materialsViewModel.uiState.value
             scope.launch {
-                val uri = withContext(Dispatchers.Default) {
-                    WholeAppReportImage.generate(
-                        context = context,
-                        persons = debtsState.persons,
-                        totalDebt = debtsState.totalAmount,
-                        materials = materialsState.materials,
-                        prices = materialsState.prices,
-                        currency = currency,
-                        brandColor = brandColor
-                    )
+                try {
+                    val uris = withContext(Dispatchers.Default) {
+                        WholeAppReportImage.generateAll(
+                            context = context,
+                            persons = debtsState.persons,
+                            totalDebt = debtsState.totalAmount,
+                            materials = materialsState.materials,
+                            prices = materialsState.prices,
+                            currency = currency,
+                            brandColor = brandColor
+                        )
+                    }
+                    com.shopmanager.app.ui.common.ReportFiles.share(context, uris, "image/png", "مشاركة النسخة الاحتياطية")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(context, "تعذرت المشاركة", android.widget.Toast.LENGTH_SHORT).show()
                 }
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/png"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        },
+        onPickPdf = {
+            val debtsState = debtsViewModel.uiState.value
+            val materialsState = materialsViewModel.uiState.value
+            scope.launch {
+                try {
+                    val uri = withContext(Dispatchers.Default) {
+                        WholeAppReportImage.generatePdf(
+                            context = context,
+                            persons = debtsState.persons,
+                            totalDebt = debtsState.totalAmount,
+                            materials = materialsState.materials,
+                            prices = materialsState.prices,
+                            currency = currency,
+                            brandColor = brandColor
+                        )
+                    }
+                    com.shopmanager.app.ui.common.ReportFiles.share(context, listOf(uri), "application/pdf", "مشاركة النسخة الاحتياطية")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(context, "تعذرت المشاركة", android.widget.Toast.LENGTH_SHORT).show()
                 }
-                context.startActivity(Intent.createChooser(intent, "مشاركة النسخة الاحتياطية"))
             }
         },
         onPickText = {

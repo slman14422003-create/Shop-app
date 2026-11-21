@@ -306,18 +306,20 @@ fun MaterialsScreen(
             history = priceHistory,
             percents = profitPercents,
             onBack = { showChangedPrices = false },
-            onShare = { items ->
+            onShare = { items, asPdf ->
                 scope.launch {
                     try {
-                        val uri = withContext(Dispatchers.Default) {
-                            ChangedPricesImage.generate(context, items, brandColor)
+                        if (asPdf) {
+                            val uri = withContext(Dispatchers.Default) {
+                                ChangedPricesImage.generatePdf(context, items, brandColor)
+                            }
+                            com.shopmanager.app.ui.common.ReportFiles.share(context, listOf(uri), "application/pdf", "مشاركة الأسعار المعدّلة")
+                        } else {
+                            val uris = withContext(Dispatchers.Default) {
+                                ChangedPricesImage.generateAll(context, items, brandColor)
+                            }
+                            com.shopmanager.app.ui.common.ReportFiles.share(context, uris, "image/png", "مشاركة الأسعار المعدّلة")
                         }
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "image/png"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        context.startActivity(Intent.createChooser(intent, "مشاركة الأسعار المعدّلة"))
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -369,23 +371,31 @@ fun MaterialsScreen(
         ShareFormatDialog(
             onDismiss = { showShareChoice = false },
             onPickImage = {
-                // PERF: bitmap/Canvas drawing moved off the main thread —
-                // with a long materials list this Canvas work is real,
-                // measurable CPU time, and running it straight in the
-                // onClick previously blocked the UI thread and dropped
-                // frames right as the share sheet was trying to animate
-                // in. Generation runs on Dispatchers.Default; only the
-                // final startActivity hop is back on Main.
                 scope.launch {
-                    val uri = withContext(Dispatchers.Default) {
-                        MaterialsReportImage.generate(context, state.materials, state.prices, brandColor, groupOf)
+                    try {
+                        val uris = withContext(Dispatchers.Default) {
+                            MaterialsReportImage.generateAll(context, state.materials, state.prices, brandColor, groupOf)
+                        }
+                        com.shopmanager.app.ui.common.ReportFiles.share(context, uris, "image/png", "مشاركة قائمة المواد")
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.widget.Toast.makeText(context, "تعذرت المشاركة", android.widget.Toast.LENGTH_SHORT).show()
                     }
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "image/png"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            },
+            onPickPdf = {
+                scope.launch {
+                    try {
+                        val uri = withContext(Dispatchers.Default) {
+                            MaterialsReportImage.generatePdf(context, state.materials, state.prices, brandColor, groupOf)
+                        }
+                        com.shopmanager.app.ui.common.ReportFiles.share(context, listOf(uri), "application/pdf", "مشاركة قائمة المواد")
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.widget.Toast.makeText(context, "تعذرت المشاركة", android.widget.Toast.LENGTH_SHORT).show()
                     }
-                    context.startActivity(Intent.createChooser(intent, "مشاركة قائمة المواد"))
                 }
             },
             onPickText = {

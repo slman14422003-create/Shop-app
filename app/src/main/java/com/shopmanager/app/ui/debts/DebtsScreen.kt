@@ -495,18 +495,31 @@ fun DebtsScreen(
         ShareFormatDialog(
             onDismiss = { showShareChoice.value = false },
             onPickImage = {
-                // PERF: Canvas drawing moved off the main thread — see the
-                // matching note in MaterialsScreen's onPickImage.
                 scope.launch {
-                    val uri = withContext(Dispatchers.Default) {
-                        DebtsReportImage.generate(context, state.persons, state.totalAmount, brandColor)
+                    try {
+                        val uris = withContext(Dispatchers.Default) {
+                            DebtsReportImage.generateAll(context, state.persons, state.totalAmount, brandColor)
+                        }
+                        com.shopmanager.app.ui.common.ReportFiles.share(context, uris, "image/png", "مشاركة كشف الديون")
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.widget.Toast.makeText(context, "تعذرت المشاركة", android.widget.Toast.LENGTH_SHORT).show()
                     }
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "image/png"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            },
+            onPickPdf = {
+                scope.launch {
+                    try {
+                        val uri = withContext(Dispatchers.Default) {
+                            DebtsReportImage.generatePdf(context, state.persons, state.totalAmount, brandColor)
+                        }
+                        com.shopmanager.app.ui.common.ReportFiles.share(context, listOf(uri), "application/pdf", "مشاركة كشف الديون")
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.widget.Toast.makeText(context, "تعذرت المشاركة", android.widget.Toast.LENGTH_SHORT).show()
                     }
-                    context.startActivity(Intent.createChooser(intent, "مشاركة كشف الديون"))
                 }
             },
             onPickText = {

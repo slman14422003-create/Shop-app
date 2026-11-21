@@ -8,12 +8,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +67,7 @@ import com.shopmanager.app.ui.common.AppPillChip
 import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppSettingsState
 import com.shopmanager.app.ui.common.AppTextField
+import com.shopmanager.app.ui.common.rememberSmartSearch
 import com.shopmanager.app.ui.common.Formatters
 import com.shopmanager.app.ui.common.appAccent
 import com.shopmanager.app.ui.common.appAmountStyle
@@ -114,21 +114,16 @@ fun QuickAddSheet(
     var digits by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
+    var showPicker by remember { mutableStateOf(false) }
 
     val recents = remember(state.persons, state.debts) { recentPersons(state.persons, state.debts) }
     val selected = state.persons.firstOrNull { it.id == selectedId }
     val candidates = if (mode == QuickAddMode.PAY) recents.filter { it.amount > 0 } else recents
-    // كل العملاء المسجّلين (الأحدث أولاً) بدل 6 فقط، لتصل لأي عميل بضغطة وتمرير.
-    val chips = remember(candidates, selected) {
-        if (selected != null && candidates.none { it.id == selected.id } && (mode == QuickAddMode.DEBT || selected.amount > 0)) {
-            listOf(selected) + candidates
-        } else candidates
-    }
-    val chipsListState = rememberLazyListState()
-    LaunchedEffect(selectedId, mode, chips.size) {
-        val i = chips.indexOfFirst { it.id == selectedId }
-        if (i >= 0) chipsListState.animateScrollToItem(i + if (mode == QuickAddMode.DEBT) 1 else 0)
-    }
+    val pinned = selected?.takeIf { mode == QuickAddMode.DEBT || it.amount > 0 }
+    val recentChips = remember(candidates, selectedId) { candidates.filter { it.id != selectedId }.take(4) }
+    val allCount = remember(candidates, pinned) { candidates.size + if (pinned != null && candidates.none { it.id == pinned.id }) 1 else 0 }
+
+    BackHandler(enabled = showPicker) { showPicker = false }
 
     val amount = digits.toDoubleOrNull() ?: 0.0
     val before = if (creating) 0.0 else selected?.amount ?: 0.0
@@ -176,7 +171,16 @@ fun QuickAddSheet(
         tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = AppCardLargeRadius, topEnd = AppCardLargeRadius)
     ) {
-        Column(
+        Crossfade(targetState = showPicker, label = "personPicker") { picking ->
+        if (picking) {
+            PersonPickerPanel(
+                persons = candidates,
+                showNew = mode == QuickAddMode.DEBT,
+                currency = currency,
+                onNew = { showPicker = false; creating = true; selectedId = null },
+                onPick = { person -> selectedId = person.id; creating = false; showPicker = false }
+            )
+        } else Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -198,32 +202,39 @@ fun QuickAddSheet(
                 }
             )
 
-            if (!personLocked) LazyRow(
-                state = chipsListState,
-                modifier = Modifier.fillMaxWidth(),
+            if (!personLocked) Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                contentPadding = PaddingValues(horizontal = 2.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (mode == QuickAddMode.DEBT) {
-                    item(key = "new") {
-                        PersonChip(
-                            name = "جديد", subtitle = null, isNew = true, selected = creating,
-                            accent = accent, onAccent = appOnAccent(),
-                            onClick = { creating = !creating; if (creating) selectedId = null }
-                        )
-                    }
+                if (pinned != null) {
+                    PersonChip(
+                        name = pinned.name,
+                        subtitle = if (pinned.amount > 0) Formatters.number(pinned.amount) else null,
+                        isNew = false,
+                        selected = !creating,
+                        accent = accent, onAccent = appOnAccent(),
+                        onClick = { creating = false; selectedId = pinned.id }
+                    )
                 }
-                items(chips, key = { it.id }, contentType = { "chip" }) { person ->
+                if (mode == QuickAddMode.DEBT) {
+                    PersonChip(
+                        name = "جديد", subtitle = null, isNew = true, selected = creating,
+                        accent = accent, onAccent = appOnAccent(),
+                        onClick = { creating = !creating; if (creating) selectedId = null }
+                    )
+                }
+                for (person in recentChips) {
                     PersonChip(
                         name = person.name,
                         subtitle = if (person.amount > 0) Formatters.number(person.amount) else null,
                         isNew = false,
-                        selected = !creating && person.id == selectedId,
+                        selected = false,
                         accent = accent, onAccent = appOnAccent(),
                         onClick = { creating = false; selectedId = person.id }
                     )
                 }
+                AppPillChip(label = "الكل ($allCount)", selected = false, onClick = { showPicker = true })
             }
 
             if (creating) {
@@ -315,6 +326,97 @@ fun QuickAddSheet(
                 height = 56.dp,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+        }
+    }
+}
+
+@Composable
+private fun PersonPickerPanel(
+    persons: List<Person>,
+    showNew: Boolean,
+    currency: String,
+    onNew: () -> Unit,
+    onPick: (Person) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var query by remember { mutableStateOf("") }
+    val filtered = rememberSmartSearch(persons, query) { it.name }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(start = AppScreenPadding, end = AppScreenPadding, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        AppTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = "بحث عن عميل",
+            modifier = Modifier.fillMaxWidth()
+        )
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (showNew) item(key = "new", contentType = "new") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(role = Role.Button, onClick = onNew)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(cs.onSurface.copy(alpha = 0.10f)),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Filled.Add, null, tint = cs.onSurface, modifier = Modifier.size(20.dp)) }
+                    Spacer(Modifier.size(12.dp))
+                    Text("+ جديد", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            items(filtered, key = { it.id }, contentType = { "person" }) { person ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(role = Role.Button) { onPick(person) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(avatarColorFor(person.name)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            person.name.trim().take(1),
+                            color = androidx.compose.ui.graphics.Color.White,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    Spacer(Modifier.size(12.dp))
+                    Text(
+                        person.name,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        "${Formatters.number(person.amount)} $currency",
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
