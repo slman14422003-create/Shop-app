@@ -142,6 +142,7 @@ internal fun PricesList(
                 history = history,
                 edited = edited,
                 search = search,
+                profitPercents = profitPercents,
                 onShowHistory = { historyTarget = it },
                 onCalc = { calcTarget = it }
             )
@@ -235,6 +236,7 @@ private fun AllPricesBody(
     history: Map<String, List<PriceChange>>,
     edited: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>,
     search: String,
+    profitPercents: Map<String, Double>,
     onShowHistory: (String) -> Unit,
     onCalc: (String) -> Unit
 ) {
@@ -253,24 +255,34 @@ private fun AllPricesBody(
     // صفوف النواقص مجمّعة باسم المادة (مقصوص) لربطها بعنصر الكتالوج نفسه.
     val shortageByName = remember(materials) { materials.groupBy { it.name.trim() } }
 
-    val recentlyEdited = remember(filtered, history, searching) {
+    // المواد التي لها نسبة ربح تنزل إلى آخر القائمة.
+    val noPercent = remember(filtered, profitPercents) { filtered.filter { !profitPercents.containsKey(it.name.trim()) } }
+    val withPercent = remember(filtered, profitPercents) { filtered.filter { profitPercents.containsKey(it.name.trim()) } }
+    val matchesSorted = remember(split.matches, profitPercents) {
+        split.matches.filter { !profitPercents.containsKey(it.name.trim()) } + split.matches.filter { profitPercents.containsKey(it.name.trim()) }
+    }
+    val suggestionsSorted = remember(split.suggestions, profitPercents) {
+        split.suggestions.filter { !profitPercents.containsKey(it.name.trim()) } + split.suggestions.filter { profitPercents.containsKey(it.name.trim()) }
+    }
+
+    val recentlyEdited = remember(noPercent, history, searching) {
         if (searching) emptyList()
         else {
             val now = System.currentTimeMillis()
-            filtered.mapNotNull { c ->
+            noPercent.mapNotNull { c ->
                 val last = history[c.name.trim()]?.firstOrNull() ?: return@mapNotNull null
                 if (now - last.at in 0..PriceHistoryStore.RECENT_WINDOW_MS) c to last.at else null
             }.sortedByDescending { it.second }.map { it.first }
         }
     }
     val recentIds = remember(recentlyEdited) { recentlyEdited.mapTo(HashSet()) { it.id } }
-    val inShortage = remember(filtered, shortageByName, recentIds, searching) {
+    val inShortage = remember(noPercent, shortageByName, recentIds, searching) {
         if (searching) emptyList()
-        else filtered.filter { it.id !in recentIds && shortageByName.containsKey(it.name.trim()) }
+        else noPercent.filter { it.id !in recentIds && shortageByName.containsKey(it.name.trim()) }
     }
-    val others = remember(filtered, shortageByName, recentIds, searching) {
+    val others = remember(noPercent, shortageByName, recentIds, searching) {
         if (searching) emptyList()
-        else filtered.filter { it.id !in recentIds && !shortageByName.containsKey(it.name.trim()) }
+        else noPercent.filter { it.id !in recentIds && !shortageByName.containsKey(it.name.trim()) }
     }
 
     val bottomClearance = LocalFloatingBottomNavHeight.current + 32.dp
@@ -292,20 +304,20 @@ private fun AllPricesBody(
                     )
                 }
                 if (searching) {
-                    if (split.matches.isNotEmpty()) {
+                    if (matchesSorted.isNotEmpty()) {
                         item(key = "titleMatches") {
-                            AppSectionTitle(text = "المطابقة (${split.matches.size})", modifier = Modifier.padding(bottom = AppSpace2))
+                            AppSectionTitle(text = "المطابقة (${matchesSorted.size})", modifier = Modifier.padding(bottom = AppSpace2))
                         }
-                        priceRows(split.matches, "m_", currency, prices, edited, history, shortageByName, true, onCalc, onShowHistory)
+                        priceRows(matchesSorted, "m_", currency, prices, edited, history, shortageByName, true, onCalc, onShowHistory)
                     }
-                    if (split.suggestions.isNotEmpty()) {
+                    if (suggestionsSorted.isNotEmpty()) {
                         item(key = "titleSuggestions") {
                             AppSectionTitle(
-                                text = "اقتراحات (${split.suggestions.size})",
-                                modifier = Modifier.padding(top = if (split.matches.isEmpty()) 0.dp else 10.dp, bottom = AppSpace2)
+                                text = "اقتراحات (${suggestionsSorted.size})",
+                                modifier = Modifier.padding(top = if (matchesSorted.isEmpty()) 0.dp else 10.dp, bottom = AppSpace2)
                             )
                         }
-                        priceRows(split.suggestions, "x_", currency, prices, edited, history, shortageByName, true, onCalc, onShowHistory)
+                        priceRows(suggestionsSorted, "x_", currency, prices, edited, history, shortageByName, true, onCalc, onShowHistory)
                     }
                 } else {
                     if (recentlyEdited.isNotEmpty()) {
@@ -332,6 +344,16 @@ private fun AllPricesBody(
                             )
                         }
                         priceRows(others, "o_", currency, prices, edited, history, shortageByName, false, onCalc, onShowHistory)
+                    }
+                    if (withPercent.isNotEmpty()) {
+                        item(key = "titleWithPercent") {
+                            val first = recentlyEdited.isEmpty() && inShortage.isEmpty() && others.isEmpty()
+                            AppSectionTitle(
+                                text = "لها نسبة ربح (${withPercent.size})",
+                                modifier = Modifier.padding(top = if (first) 0.dp else 10.dp, bottom = AppSpace2)
+                            )
+                        }
+                        priceRows(withPercent, "w_", currency, prices, edited, history, shortageByName, false, onCalc, onShowHistory)
                     }
                 }
             }
