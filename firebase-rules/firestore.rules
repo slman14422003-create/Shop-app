@@ -78,17 +78,24 @@ service cloud.firestore {
     }
 
     // ───────────── سجل عمليات الديون ─────────────
+    // مستند واحد لكل عملية، يُنشأ ولا يُعدَّل أبداً.
+    //  - device : "uuid|اسم الجهاز" نص حتى 100 حرف (النسخ القديمة تكتب uuid فقط، مقبول).
+    //  - ts     : اختياري؛ إن وُجد يجب أن يساوي وقت الخادم تماماً (FieldValue.serverTimestamp)
+    //             فلا يستطيع جهاز بساعة خاطئة تزوير ترتيب السجل. النسخ القديمة بلا ts مقبولة.
+    //  - kind   : القائمة المغلقة أدناه (SCHEDULE جديد = تحديث موعد/أقساط).
+    // ملاحظة توافق: أي نسخة قديمة من التطبيق ما زالت تكتب بنجاح لأن الحقول الجديدة اختيارية.
     match /debt_activity/{id} {
       allow read: if true;
       allow delete: if true; // زر "مسح السجل"
-      allow create: if request.resource.data.keys().hasOnly(['kind', 'person', 'amount', 'device', 'createdAt'])
+      allow create: if request.resource.data.keys().hasOnly(['kind', 'person', 'amount', 'device', 'createdAt', 'ts'])
                     && request.resource.data.keys().hasAll(['kind', 'person', 'createdAt'])
                     && request.resource.data.kind in
-                         ['ADDED', 'NEW_CUSTOMER', 'PAID', 'PAID_ALL', 'EDITED', 'DELETED', 'DELETED_CUSTOMER', 'UNDO']
+                         ['ADDED', 'NEW_CUSTOMER', 'PAID', 'PAID_ALL', 'EDITED', 'DELETED', 'DELETED_CUSTOMER', 'UNDO', 'SCHEDULE']
                     && optStr(request.resource.data, 'person', 200)
                     && optStr(request.resource.data, 'device', 100)
                     && optNum(request.resource.data, 'amount', -1000000000000, 1000000000000)
-                    && reqNum(request.resource.data, 'createdAt', 0, 9999999999999);
+                    && reqNum(request.resource.data, 'createdAt', 0, 9999999999999)
+                    && (!('ts' in request.resource.data) || request.resource.data.ts == request.time);
       allow update: if false; // السجل لا يُعدَّل
     }
 
