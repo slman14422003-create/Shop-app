@@ -1,3 +1,7 @@
+## v1.0.1240 — 2026-11-22
+- Upload via GitHub Manager (2)
+- Upload via GitHub Manager (1)
+
 ## v1.0.1239 — 2026-11-22
 - تحسينات وإصلاحات عامة
 
