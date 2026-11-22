@@ -191,7 +191,7 @@ fun PersonDetailScreen(
         classifyPersons(listOf(person.copy(amount = total)), debts, overdueDays, System.currentTimeMillis())[person.id]
             ?: PersonStatus(DebtBucket.LATER, -1)
     }
-    val activityEntries by remember { DebtActivityLog.listen(context).catch { emit(emptyList()) } }
+    val activityEntries by remember { DebtActivityLog.listenRetrying(context) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val payments = remember(activityEntries, person.name) {
         activityEntries.filter {

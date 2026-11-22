@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.shopmanager.app.data.history.WriteErrorLog
 import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.security.AdminPasswordRepository
 import com.shopmanager.app.data.security.PinAttemptThrottle
@@ -137,6 +139,13 @@ fun AdminPanelScreen(
     var isClearingCache by remember { mutableStateOf(false) }
     var cacheClearedMessage by remember { mutableStateOf<String?>(null) }
     var copiedMessage by remember { mutableStateOf<String?>(null) }
+
+    // سجل أخطاء الكتابة (محلي لهذا الجهاز) — يتحدّث فور تسجيل أي خطأ جديد.
+    val writeErrorVersion by WriteErrorLog.version.collectAsStateWithLifecycle()
+    val writeErrors = remember(writeErrorVersion) { WriteErrorLog.all(context) }
+    var showAllWriteErrors by remember { mutableStateOf(false) }
+    var writeErrorsMessage by remember { mutableStateOf<String?>(null) }
+    val writeErrorTimeFormat = remember { DateFormats.get("yyyy/MM/dd — HH:mm:ss", Locale.US) }
 
     val debtsSyncError = debtsViewModel?.hasSyncError?.collectAsStateWithLifecycle(initialValue = false)?.value ?: false
     val materialsSyncError = materialsViewModel?.hasSyncError?.collectAsStateWithLifecycle(initialValue = false)?.value ?: false
@@ -214,6 +223,16 @@ fun AdminPanelScreen(
         }
     }
 
+    fun writeErrorsText(): String = buildString {
+        appendLine("سجل أخطاء الكتابة — ${Build.MANUFACTURER} ${Build.MODEL} — ${appVersion.name} (كود ${appVersion.code})")
+        writeErrors.forEach { e ->
+            appendLine(
+                "${writeErrorTimeFormat.format(java.util.Date(e.time))} | ${e.source} | ${e.operation} | ${e.code}" +
+                    if (e.message.isNotBlank()) " | ${e.message}" else ""
+            )
+        }
+    }
+
     fun systemInfoText(): String = buildString {
         appendLine("إدارة المحل — معلومات تشخيصية")
         appendLine("الإصدار: ${appVersion.name} (كود ${appVersion.code})")
@@ -228,6 +247,7 @@ fun AdminPanelScreen(
         appendLine("العملاء: ${debtsState?.totalPersons ?: "—"} | سجلات الديون: ${debtsState?.totalDebts ?: "—"}")
         appendLine("المواد: ${materialsState?.materials?.size ?: "—"} | الأسعار: ${materialsState?.prices?.size ?: "—"}")
         appendLine("الملاحظات: ${notesState?.notes?.size ?: "—"}")
+        appendLine("أخطاء الكتابة المسجّلة: ${writeErrors.size}")
         appendLine("ذاكرة التطبيق: $memoryLabel")
         appendLine("رابط التحديثات: ${manifestUrl.ifBlank { "غير معيّن" }}")
     }
@@ -391,6 +411,62 @@ fun AdminPanelScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            // ------------------------------------------------------------------
+            // سجل أخطاء الكتابة
+            // ------------------------------------------------------------------
+            AdminSection(title = "سجل أخطاء الكتابة", icon = Icons.Default.Warning) {
+                val shownWriteErrors = if (showAllWriteErrors) writeErrors else writeErrors.take(10)
+                if (shownWriteErrors.isEmpty()) {
+                    AdminGroup({ shape -> InfoRow("الحالة", "لا توجد أخطاء كتابة", shape) })
+                } else {
+                    AdminGroup(
+                        *shownWriteErrors.map { entry ->
+                            val row: @Composable (Shape) -> Unit = { shape ->
+                                WriteErrorRow(entry, writeErrorTimeFormat.format(java.util.Date(entry.time)), shape)
+                            }
+                            row
+                        }.toTypedArray()
+                    )
+                }
+                AppFootnote(
+                    "يسجّل كل فشل كتابة على هذا الجهاز: رفض قواعد Firestore (PERMISSION_DENIED)، انتهاء مهلة الكتابة، " +
+                        "كتابة بقيت معلّقة ثم رفضها الخادم لاحقاً، وفشل تسجيل العملية في سجل الديون. آخر 200 خطأ فقط."
+                )
+                if (writeErrors.size > 10) {
+                    AppPillButton(
+                        label = if (showAllWriteErrors) "عرض الأحدث فقط" else "عرض كل الأخطاء (${writeErrors.size})",
+                        tonal = true,
+                        onClick = { showAllWriteErrors = !showAllWriteErrors },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (writeErrors.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AppPillButton(
+                            label = "نسخ السجل",
+                            tonal = true,
+                            icon = Icons.Default.ContentCopy,
+                            onClick = {
+                                clipboard.setText(AnnotatedString(writeErrorsText()))
+                                writeErrorsMessage = "تم نسخ سجل الأخطاء"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        AppPillButton(
+                            label = "مسح السجل",
+                            tonal = true,
+                            onClick = {
+                                WriteErrorLog.clear(context)
+                                showAllWriteErrors = false
+                                writeErrorsMessage = "تم مسح سجل الأخطاء"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                writeErrorsMessage?.let { StatusLine(it, semantic.success) }
             }
 
             // ------------------------------------------------------------------
@@ -594,6 +670,35 @@ private fun InfoRow(label: String, value: String, shape: Shape) {
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.End
+            )
+        }
+    }
+}
+
+/** صف خطأ كتابة: المصدر — العملية، ثم الوقت، ثم رمز الخطأ ورسالته بلون الخطر. */
+@Composable
+private fun WriteErrorRow(entry: WriteErrorLog.Entry, time: String, shape: Shape) {
+    val semantic = LocalSemanticColors.current
+    AppRowSurface(shape = shape) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Text(
+                "${entry.source} — ${entry.operation}",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                time,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                entry.code + if (entry.message.isNotBlank()) ": ${entry.message}" else "",
+                style = MaterialTheme.typography.bodyMedium,
+                color = semantic.danger
             )
         }
     }

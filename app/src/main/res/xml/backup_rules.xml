@@ -18,4 +18,5 @@
     <exclude domain="sharedpref" path="shop_manager_settings.xml" />
     <exclude domain="sharedpref" path="shop_manager_pin_throttle.xml" />
     <exclude domain="sharedpref" path="shop_manager_admin_throttle.xml" />
+    <exclude domain="sharedpref" path="shop_manager_debt_activity.xml" />
 </full-backup-content>

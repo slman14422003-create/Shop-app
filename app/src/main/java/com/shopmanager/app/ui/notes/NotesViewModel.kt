@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.notes
 
+import com.shopmanager.app.data.history.WriteErrorLog
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -99,6 +100,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
+                WriteErrorLog.record("الملاحظات", "تعذرت الإضافة", e)
                 _message.value = "تعذرت الإضافة: ${e.message ?: "تحقق من الاتصال"}"
                 onDone(false)
             }
@@ -135,6 +137,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
+                WriteErrorLog.record("الملاحظات", "تعذر التعديل", e)
                 _message.value = "تعذر التعديل: ${e.message ?: "تحقق من الاتصال"}"
                 onDone(false)
             }
@@ -162,6 +165,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = "تم حذف الملاحظة"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("الملاحظات", "تعذر الحذف", e)
                 _message.value = "تعذر الحذف: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
@@ -185,6 +189,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
                     NoteReminderWorker.schedule(getApplication(), note.id, note.title, note.content, note.reminderAt)
                 }
             } catch (e: Exception) {
+                WriteErrorLog.record("الملاحظات", "تعذر التحديث", e)
                 _message.value = "تعذر التحديث: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
@@ -195,6 +200,7 @@ class NotesViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 repo.setPinned(note.id, pinned)
             } catch (e: Exception) {
+                WriteErrorLog.record("الملاحظات", "تعذر التحديث", e)
                 _message.value = "تعذر التحديث: ${e.message ?: "تحقق من الاتصال"}"
             }
         }

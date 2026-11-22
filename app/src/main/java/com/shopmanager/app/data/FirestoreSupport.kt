@@ -17,6 +17,11 @@ suspend fun <T> Task<T>.awaitQueued(waitMs: Long = QUEUED_WRITE_WAIT_MS) {
     try {
         withTimeout(waitMs) { await() }
     } catch (_: TimeoutCancellationException) {
+        // الكتابة ما زالت بالطابور (غالباً بلا إنترنت) وستُرسل لاحقاً. إن رفضها الخادم بعد ذلك
+        // (مثلاً قواعد Firestore) كانت تضيع بصمت؛ الآن تُسجَّل في سجل أخطاء الكتابة.
+        addOnFailureListener {
+            com.shopmanager.app.data.history.WriteErrorLog.record("Firestore", "كتابة معلّقة رُفضت لاحقاً", it)
+        }
     }
 }
 

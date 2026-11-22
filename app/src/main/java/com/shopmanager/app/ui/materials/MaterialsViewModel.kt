@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.data.history.WriteErrorLog
 import com.shopmanager.app.data.materials.level
 import com.shopmanager.app.data.retryOnError
 import android.app.Application
@@ -364,6 +365,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذرت الإضافة", e)
                 _message.value = "تعذرت الإضافة: ${e.message ?: "تحقق من الاتصال"}"
                 onDone(false)
             }
@@ -391,6 +393,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                     learn(p.name, p.quantity, p.unit, p.important, batchId)
                     ok++
                 } catch (e: Exception) {
+                    WriteErrorLog.record("المواد", "تعذرت إضافة", e)
                     _message.value = "تعذرت إضافة \"${p.name}\": ${e.message ?: "تحقق من الاتصال"}"
                 }
             }
@@ -415,6 +418,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر التعديل", e)
                 _message.value = "تعذر التعديل: ${e.message ?: "تحقق من الاتصال"}"
                 onDone(false)
             }
@@ -444,6 +448,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 _message.value = "تم حذف المادة بنجاح"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "خطأ أثناء الحذف", e)
                 _message.value = "خطأ أثناء الحذف: ${e.message}"
             }
         }
@@ -465,6 +470,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 repo.setPriority(material.id, level, topOrder)
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر التحديث", e)
                 _message.value = "تعذر التحديث: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
@@ -479,6 +485,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 repo.setImportant(material.id, important, topOrder)
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر التحديث", e)
                 _message.value = "تعذر التحديث: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
@@ -496,6 +503,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 repo.updateMaterialsOrder(orderedIds)
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر حفظ الترتيب", e)
                 _message.value = "تعذر حفظ الترتيب: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
@@ -517,6 +525,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 _message.value = "تم حذف كل المواد (${ids.size})"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر حذف المواد", e)
                 _message.value = "تعذر حذف المواد: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
@@ -531,6 +540,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 _message.value = "تم حفظ السعر"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر حفظ السعر", e)
                 _message.value = "تعذر حفظ السعر: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
@@ -546,6 +556,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 _message.value = if (prices.size == 1) "تم حفظ السعر" else "تم حفظ ${prices.size} أسعار"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر حفظ الأسعار", e)
                 _message.value = "تعذر حفظ الأسعار: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
@@ -557,6 +568,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 repo.setProfitPercent(name, percent)
                 _message.value = if (percent == null) "تمت إزالة نسبة الربح" else "تم حفظ نسبة الربح"
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر حفظ نسبة الربح", e)
                 if (e is CancellationException) throw e
                 _message.value = "تعذر حفظ نسبة الربح: ${e.message ?: "تحقق من الاتصال"}"
             }
@@ -575,6 +587,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذرت الإضافة", e)
                 _message.value = "تعذرت الإضافة: ${e.message ?: "تحقق من الاتصال"}"
                 onDone(false)
             }
@@ -602,6 +615,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر التعديل", e)
                 _message.value = "تعذر التعديل: ${e.message ?: "تحقق من الاتصال"}"
                 onDone(false)
             }
@@ -617,6 +631,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر التعديل", e)
                 _message.value = "تعذر التعديل: ${e.message ?: "تحقق من الاتصال"}"
                 onDone(false)
             }
@@ -634,6 +649,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر الحفظ", e)
                 _message.value = "تعذر الحفظ: ${e.message ?: "تحقق من الاتصال"}"
                 onDone(false)
             }
@@ -647,6 +663,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 if (ids.isNotEmpty()) repo.setCatalogGroup(ids, "")
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر الحذف", e)
                 _message.value = "تعذر الحذف: ${e.message}"
             }
         }
@@ -658,6 +675,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 repo.deleteCatalogItem(id)
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر الحذف", e)
                 _message.value = "تعذر الحذف: ${e.message}"
             }
         }

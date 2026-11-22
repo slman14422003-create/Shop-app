@@ -30,6 +30,7 @@ class ShopManagerApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        com.shopmanager.app.data.history.WriteErrorLog.init(this)
         installCrashLogger()
         if (BuildConfig.DEBUG) enableStrictMode()
     }

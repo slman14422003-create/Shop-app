@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.debts
 
+import com.shopmanager.app.data.history.WriteErrorLog
 import kotlinx.coroutines.CancellationException
 import android.util.Log
 import android.app.Application
@@ -214,6 +215,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = "تم التراجع"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("الديون", "تعذر التراجع", e)
                 _message.value = "تعذر التراجع: ${e.message ?: "تحقق من الاتصال بالإنترنت"}"
             }
         }
@@ -285,6 +287,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 onDone(true)
             } catch (e: Exception) {
+                WriteErrorLog.record("الديون", "تعذر الحفظ", e)
                 _message.value = "تعذر الحفظ: ${e.message ?: "تحقق من الاتصال بالإنترنت"}"
                 onDone(false)
             }
@@ -317,6 +320,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                     Log.w("DebtsViewModel", "unlinkNotesForPerson failed", e)
                 }
             } catch (e: Exception) {
+                WriteErrorLog.record("الديون", "خطأ في الحذف", e)
                 _message.value = "خطأ في الحذف: ${e.message}"
             }
         }
@@ -342,6 +346,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("الديون", "تعذر الحفظ", e)
                 _message.value = "تعذر الحفظ: ${e.message ?: "تحقق من الاتصال بالإنترنت"}"
             }
         }
@@ -360,6 +365,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = "تم حذف الدين"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("الديون", "خطأ في الحذف", e)
                 _message.value = "خطأ في الحذف: ${e.message}"
             }
         }
@@ -386,6 +392,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
+                WriteErrorLog.record("الديون", "تعذر تسجيل السداد", e)
                 _message.value = "تعذر تسجيل السداد: ${e.message ?: "تحقق من الاتصال بالإنترنت"}"
             }
         }
@@ -407,6 +414,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (e: Exception) {
+                WriteErrorLog.record("الديون", "تعذر تسجيل السداد", e)
                 _message.value = "تعذر تسجيل السداد: ${e.message ?: "تحقق من الاتصال بالإنترنت"}"
             }
         }
@@ -444,6 +452,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = "تم تسجيل السداد ✅"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("الديون", "تعذر تسجيل السداد", e)
                 _message.value = "تعذر تسجيل السداد: ${e.message ?: "تحقق من الاتصال بالإنترنت"}"
             }
         }
@@ -454,10 +463,12 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 repo.updateSchedule(person.id, dueDate, installments)
                 logChange("تحديث موعد وأقساط العميل \"${person.name}\"")
+                logActivity(DebtActivityLog.Kind.SCHEDULE, person.name)
                 _message.value = "تم حفظ الموعد والأقساط"
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
+                WriteErrorLog.record("الديون", "تعذر الحفظ", e)
                 _message.value = "تعذر الحفظ: ${e.message ?: "تحقق من الاتصال بالإنترنت"}"
                 onDone(false)
             }
@@ -503,6 +514,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = "تم تسجيل سداد القسط ✅"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
+                WriteErrorLog.record("الديون", "تعذر تسجيل السداد", e)
                 _message.value = "تعذر تسجيل السداد: ${e.message ?: "تحقق من الاتصال بالإنترنت"}"
             }
         }

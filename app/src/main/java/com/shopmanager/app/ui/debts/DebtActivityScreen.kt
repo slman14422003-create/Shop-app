@@ -85,10 +85,10 @@ fun DebtActivityScreen(onBack: () -> Unit) {
     var confirmClear by remember { mutableStateOf(false) }
 
     // Result: نجاح = القائمة، فشل = رفض القراءة (غالباً قواعد Firestore لم تُنشر بعد).
+    var loadFailed by remember { mutableStateOf(false) }
     val flow = remember {
-        DebtActivityLog.listen(context)
-            .map { Result.success(it) }
-            .catch { emit(Result.failure(it)) }
+        DebtActivityLog.listenRetrying(context) { loadFailed = true }
+            .map { loadFailed = false; Result.success(it) }
     }
     val state by flow.collectAsStateWithLifecycle(initialValue = null)
     val entries = state?.getOrNull() ?: emptyList()
@@ -120,6 +120,10 @@ fun DebtActivityScreen(onBack: () -> Unit) {
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when {
+                state == null && loadFailed -> AppEmptyState(
+                    icon = Icons.Default.Close,
+                    text = "تعذر تحميل السجل — جارِ إعادة المحاولة تلقائياً\nتأكد من الاتصال ومن نشر قواعد Firestore لمجموعة debt_activity"
+                )
                 state == null -> AppEmptyState(icon = Icons.Default.History, text = "جارِ التحميل...")
                 state?.isFailure == true -> AppEmptyState(
                     icon = Icons.Default.Close,
@@ -144,6 +148,7 @@ androidx.compose.foundation.layout.Box(Modifier.then(tierAnimateItem())) {
                             Kind.DELETED -> Triple("حذف دين", Icons.Default.Delete, semantic.danger)
                             Kind.DELETED_CUSTOMER -> Triple("حذف عميل", Icons.Default.Close, semantic.danger)
                             Kind.UNDO -> Triple("تراجع", Icons.AutoMirrored.Filled.Undo, MaterialTheme.colorScheme.onSurfaceVariant)
+                            Kind.SCHEDULE -> Triple("تحديث موعد/أقساط", Icons.Default.Edit, semantic.info)
                         }
                         AppRowSurface(shape = groupedRowShape(index, entries.lastIndex)) {
                             ActivityRow(
@@ -152,7 +157,7 @@ androidx.compose.foundation.layout.Box(Modifier.then(tierAnimateItem())) {
                                 color = color,
                                 person = entry.person,
                                 amount = entry.amount,
-                                time = dateFormat.format(Date(entry.time)) + if (entry.remote) " • من جهاز آخر" else ""
+                                time = dateFormat.format(Date(entry.time)) + if (entry.remote) " • من جهاز آخر" + (if (entry.deviceName.isNotBlank()) " (${entry.deviceName})" else "") else ""
                             )
                         }
                     }

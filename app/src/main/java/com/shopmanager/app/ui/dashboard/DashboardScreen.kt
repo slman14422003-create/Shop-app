@@ -165,7 +165,7 @@ fun DashboardScreen(
     }
     val overdueAmount = remember(followUps) { followUps.filter { it.overdue }.sumOf { it.amount } }
 
-    val activityEntries by remember { DebtActivityLog.listen(context).catch { emit(emptyList()) } }
+    val activityEntries by remember { DebtActivityLog.listenRetrying(context) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val paidThisWeek by produceState(0.0, activityEntries) {
         value = withContext(Dispatchers.Default) {

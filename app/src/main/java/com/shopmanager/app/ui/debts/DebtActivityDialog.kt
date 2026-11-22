@@ -28,8 +28,10 @@ import com.shopmanager.app.ui.common.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,10 +63,10 @@ fun DebtActivityDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Result: نجاح = القائمة، فشل = رفض القراءة (غالباً قواعد Firestore لم تُنشر بعد).
+    var loadFailed by remember { mutableStateOf(false) }
     val flow = remember {
-        DebtActivityLog.listen(context)
-            .map { Result.success(it) }
-            .catch { emit(Result.failure(it)) }
+        DebtActivityLog.listenRetrying(context) { loadFailed = true }
+            .map { loadFailed = false; Result.success(it) }
     }
     val state by flow.collectAsStateWithLifecycle(initialValue = null)
     val entries = state?.getOrNull() ?: emptyList()
@@ -75,7 +77,9 @@ fun DebtActivityDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("سجل الديون") },
         text = {
-            if (state == null) {
+            if (state == null && loadFailed) {
+                Text("تعذر تحميل السجل — جارِ إعادة المحاولة تلقائياً. تأكد من الاتصال ومن نشر قواعد Firestore لمجموعة debt_activity")
+            } else if (state == null) {
                 Text("جارِ التحميل...")
             } else if (state?.isFailure == true) {
                 Text("تعذر تحميل السجل — تأكد من الاتصال ومن نشر قواعد Firestore لمجموعة debt_activity")
@@ -93,6 +97,7 @@ fun DebtActivityDialog(onDismiss: () -> Unit) {
                             Kind.DELETED -> Triple("حذف دين", Icons.Default.Delete, semantic.danger)
                             Kind.DELETED_CUSTOMER -> Triple("حذف عميل", Icons.Default.Close, semantic.danger)
                             Kind.UNDO -> Triple("تراجع", Icons.AutoMirrored.Filled.Undo, MaterialTheme.colorScheme.onSurfaceVariant)
+                            Kind.SCHEDULE -> Triple("تحديث موعد/أقساط", Icons.Default.Edit, semantic.info)
                         }
                         ActivityRow(
                             label = label,
@@ -100,7 +105,7 @@ fun DebtActivityDialog(onDismiss: () -> Unit) {
                             color = color,
                             person = entry.person,
                             amount = entry.amount,
-                            time = dateFormat.format(Date(entry.time)) + if (entry.remote) " • من جهاز آخر" else ""
+                            time = dateFormat.format(Date(entry.time)) + if (entry.remote) " • من جهاز آخر" + (if (entry.deviceName.isNotBlank()) " (${entry.deviceName})" else "") else ""
                         )
                     }
                 }

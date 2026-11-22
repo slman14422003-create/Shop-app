@@ -738,6 +738,7 @@ internal val EN_STRINGS: List<Pair<String, String>> = listOf(
     "حول التطبيق" to "About the app",
     "وضع الألوان" to "Color mode",
     "من جهاز آخر" to "From another device",
+    "تحديث موعد/أقساط" to "Schedule updated",
     "\" وكل ديونه" to "\" and all their debts",
     "يستحق اليوم" to "Due today",
     "أكبر الديون" to "Biggest debts",
