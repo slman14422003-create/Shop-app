@@ -30,7 +30,6 @@ import com.shopmanager.app.assistant.engine.KnownMaterial
 import com.shopmanager.app.assistant.engine.KnownPerson
 import com.shopmanager.app.assistant.engine.MatchLevel
 import com.shopmanager.app.assistant.engine.Screen
-import com.shopmanager.app.data.materials.PriceChange
 import com.shopmanager.app.data.settings.SettingsRepository
 import com.shopmanager.app.ui.common.Formatters
 import com.shopmanager.app.ui.debts.DebtsViewModel
@@ -100,7 +99,6 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _data = MutableStateFlow(AssistantData())
     val data: StateFlow<AssistantData> = _data.asStateFlow()
-    private val _history = MutableStateFlow<Map<String, List<PriceChange>>>(emptyMap())
 
     val voice: VoiceInput = VoiceInput.get(application)
 
@@ -177,9 +175,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         actions.catalogProvider = { materialsVm.catalog.value }
         viewModelScope.launch {
             combine(
-                debtsVm.uiState, materialsVm.uiState, materialsVm.catalog, materialsVm.priceHistory
-            ) { d, m, catalog, history ->
-                _history.value = history
+                debtsVm.uiState, materialsVm.uiState, materialsVm.catalog
+            ) { d, m, catalog ->
                 AssistantData(d.persons, d.debts, m.materials, m.prices, catalog, currencyRepo.currencySymbol)
             }.collect {
                 _data.value = it
@@ -375,7 +372,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         if (c.isReadOnly) {
-            val card = AssistantQueries.answer(c, _data.value, _history.value, System.currentTimeMillis())
+            val card = AssistantQueries.answer(c, _data.value, System.currentTimeMillis())
             if (card == null) { reply(UNKNOWN_REPLY, RobotMood.CONFUSED); return }
             setLast(card.title)
             reply(line, RobotMood.SUCCESS, card, chipsFor(c))

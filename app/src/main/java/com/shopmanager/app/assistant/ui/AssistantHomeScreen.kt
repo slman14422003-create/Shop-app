@@ -64,7 +64,6 @@ import com.shopmanager.app.assistant.AssistantMessage
 import com.shopmanager.app.assistant.AssistantViewModel
 import com.shopmanager.app.data.learning.HomeSuggestion
 import com.shopmanager.app.data.learning.SuggestionKind
-import com.shopmanager.app.data.materials.PriceHistoryStore
 import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.performance.MotionSpecs
 import com.shopmanager.app.data.performance.PerformanceTier
@@ -118,7 +117,6 @@ fun AssistantHomeScreen(
     val messages by assistant.messages.collectAsStateWithLifecycle()
     val undoable by assistant.undoable.collectAsStateWithLifecycle()
     val suggestions by materialsViewModel.homeSuggestions.collectAsStateWithLifecycle()
-    val history by materialsViewModel.priceHistory.collectAsStateWithLifecycle()
     val draft by assistant.draft.collectAsStateWithLifecycle()
 
     var input by remember { mutableStateOf("") }
@@ -142,11 +140,7 @@ fun AssistantHomeScreen(
     val debtTotalState = com.shopmanager.app.ui.common.rememberComputed(withDebt) { withDebt.sumOf { it.amount } }
     val debtTotal = debtTotalState.value ?: 0.0
     val shortages = data.materials
-    val changedPricesState = com.shopmanager.app.ui.common.rememberComputed(history) {
-        val since = System.currentTimeMillis() - PriceHistoryStore.RECENT_WINDOW_MS
-        history.values.count { l -> l.any { it.at >= since } }
-    }
-    val changedPrices = changedPricesState.value ?: 0
+    val pricedCount = data.prices.size
 
     val lastReply = messages.lastOrNull()?.takeIf { !it.fromUser }
     val replyKey = lastReply?.id to lastReply?.time
@@ -238,8 +232,8 @@ fun AssistantHomeScreen(
                             Icon(Icons.Filled.Sell, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("  الأسعار", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        AnimatedCounterText(changedPrices.toDouble(), { Formatters.number(it) }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, animate = changedPricesState.value != null)
-                        Text("مواد تغيّر سعرها", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        AnimatedCounterText(pricedCount.toDouble(), { Formatters.number(it) }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("مواد لها سعر", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                 }
             }

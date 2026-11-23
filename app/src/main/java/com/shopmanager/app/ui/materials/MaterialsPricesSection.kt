@@ -35,13 +35,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shopmanager.app.data.materials.Material
 import com.shopmanager.app.data.materials.MaterialCatalogItem
-import com.shopmanager.app.data.materials.PriceChange
 import com.shopmanager.app.data.materials.quantityLabel
 import com.shopmanager.app.data.materials.linePrice
 import com.shopmanager.app.data.materials.priceOf
 import androidx.compose.ui.text.input.KeyboardType
 import com.shopmanager.app.ui.common.rememberSmartSearchSplit
-import com.shopmanager.app.data.materials.PriceHistoryStore
 import androidx.compose.foundation.lazy.LazyListScope
 import com.shopmanager.app.ui.common.AppSettingsState
 import com.shopmanager.app.ui.common.Formatters
@@ -85,23 +83,14 @@ internal fun PricesList(
     catalogItems: List<MaterialCatalogItem>,
     materials: List<Material>,
     prices: Map<String, Double>,
-    history: Map<String, List<PriceChange>>,
     edited: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>,
     search: String,
     profitPercents: Map<String, Double> = emptyMap(),
     onSetProfit: (String, Double?) -> Unit = { _, _ -> }
 ) {
     var subTab by rememberSaveable { mutableStateOf(1) } // 0 = الناقصة، 1 = كل الأسعار
-    var historyTarget by remember { mutableStateOf<String?>(null) }
     var calcTarget by remember { mutableStateOf<String?>(null) }
 
-    historyTarget?.let { target ->
-        PriceHistoryDialog(
-            name = target,
-            history = history[target.trim()].orEmpty(),
-            onDismiss = { historyTarget = null }
-        )
-    }
     calcTarget?.let { target ->
         val base = edited[target]?.toPriceOrNull() ?: prices.priceOf(target)
         ProfitCalcSheet(
@@ -127,10 +116,8 @@ internal fun PricesList(
                 catalogItems = catalogItems,
                 materials = materials,
                 prices = prices,
-                history = history,
                 edited = edited,
                 search = search,
-                onShowHistory = { historyTarget = it },
                 onCalc = { calcTarget = it }
             )
         } else {
@@ -139,11 +126,9 @@ internal fun PricesList(
                 catalogItems = catalogItems,
                 materials = materials,
                 prices = prices,
-                history = history,
                 edited = edited,
                 search = search,
                 profitPercents = profitPercents,
-                onShowHistory = { historyTarget = it },
                 onCalc = { calcTarget = it }
             )
         }
@@ -186,10 +171,8 @@ private fun MissingPricesBody(
     catalogItems: List<MaterialCatalogItem>,
     materials: List<Material>,
     prices: Map<String, Double>,
-    history: Map<String, List<PriceChange>>,
     edited: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>,
     search: String,
-    onShowHistory: (String) -> Unit,
     onCalc: (String) -> Unit
 ) {
     val currency = AppSettingsState.currencySymbol
@@ -223,7 +206,7 @@ private fun MissingPricesBody(
                 modifier = Modifier.padding(bottom = AppSpaceSm)
             )
         }
-        priceRows(filtered, "n_", currency, prices, edited, history, shortageByName, true, onCalc, onShowHistory)
+        priceRows(filtered, "n_", currency, prices, edited, shortageByName, true, onCalc)
     }
 }
 
@@ -233,11 +216,9 @@ private fun AllPricesBody(
     catalogItems: List<MaterialCatalogItem>,
     materials: List<Material>,
     prices: Map<String, Double>,
-    history: Map<String, List<PriceChange>>,
     edited: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>,
     search: String,
     profitPercents: Map<String, Double>,
-    onShowHistory: (String) -> Unit,
     onCalc: (String) -> Unit
 ) {
     if (catalogItems.isEmpty()) {
@@ -265,24 +246,13 @@ private fun AllPricesBody(
         split.suggestions.filter { !profitPercents.containsKey(it.name.trim()) } + split.suggestions.filter { profitPercents.containsKey(it.name.trim()) }
     }
 
-    val recentlyEdited = remember(noPercent, history, searching) {
+    val inShortage = remember(noPercent, shortageByName, searching) {
         if (searching) emptyList()
-        else {
-            val now = System.currentTimeMillis()
-            noPercent.mapNotNull { c ->
-                val last = history[c.name.trim()]?.firstOrNull() ?: return@mapNotNull null
-                if (now - last.at in 0..PriceHistoryStore.RECENT_WINDOW_MS) c to last.at else null
-            }.sortedByDescending { it.second }.map { it.first }
-        }
+        else noPercent.filter { shortageByName.containsKey(it.name.trim()) }
     }
-    val recentIds = remember(recentlyEdited) { recentlyEdited.mapTo(HashSet()) { it.id } }
-    val inShortage = remember(noPercent, shortageByName, recentIds, searching) {
+    val others = remember(noPercent, shortageByName, searching) {
         if (searching) emptyList()
-        else noPercent.filter { it.id !in recentIds && shortageByName.containsKey(it.name.trim()) }
-    }
-    val others = remember(noPercent, shortageByName, recentIds, searching) {
-        if (searching) emptyList()
-        else noPercent.filter { it.id !in recentIds && !shortageByName.containsKey(it.name.trim()) }
+        else noPercent.filter { !shortageByName.containsKey(it.name.trim()) }
     }
 
     val bottomClearance = LocalFloatingBottomNavHeight.current + 32.dp
@@ -308,7 +278,7 @@ private fun AllPricesBody(
                         item(key = "titleMatches") {
                             AppSectionTitle(text = "المطابقة (${matchesSorted.size})", modifier = Modifier.padding(bottom = AppSpace2))
                         }
-                        priceRows(matchesSorted, "m_", currency, prices, edited, history, shortageByName, true, onCalc, onShowHistory)
+                        priceRows(matchesSorted, "m_", currency, prices, edited, shortageByName, true, onCalc)
                     }
                     if (suggestionsSorted.isNotEmpty()) {
                         item(key = "titleSuggestions") {
@@ -317,43 +287,37 @@ private fun AllPricesBody(
                                 modifier = Modifier.padding(top = if (matchesSorted.isEmpty()) 0.dp else 10.dp, bottom = AppSpace2)
                             )
                         }
-                        priceRows(suggestionsSorted, "x_", currency, prices, edited, history, shortageByName, true, onCalc, onShowHistory)
+                        priceRows(suggestionsSorted, "x_", currency, prices, edited, shortageByName, true, onCalc)
                     }
                 } else {
-                    if (recentlyEdited.isNotEmpty()) {
-                        item(key = "titleRecent") {
-                            AppSectionTitle(text = "عُدّلت أسعارها مؤخراً (${recentlyEdited.size})", modifier = Modifier.padding(bottom = AppSpace2))
-                        }
-                        priceRows(recentlyEdited, "r_", currency, prices, edited, history, shortageByName, true, onCalc, onShowHistory)
-                    }
                     if (inShortage.isNotEmpty()) {
                         item(key = "titleShortage") {
                             AppSectionTitle(
                                 text = "في قائمة النواقص (${inShortage.size})",
-                                modifier = Modifier.padding(top = if (recentlyEdited.isEmpty()) 0.dp else 10.dp, bottom = AppSpace2)
+                                modifier = Modifier.padding(top = 0.dp, bottom = AppSpace2)
                             )
                         }
-                        priceRows(inShortage, "s_", currency, prices, edited, history, shortageByName, true, onCalc, onShowHistory)
+                        priceRows(inShortage, "s_", currency, prices, edited, shortageByName, true, onCalc)
                     }
                     if (others.isNotEmpty()) {
                         item(key = "titleOthers") {
-                            val first = recentlyEdited.isEmpty() && inShortage.isEmpty()
+                            val first = inShortage.isEmpty()
                             AppSectionTitle(
                                 text = if (first) "القائمة الثابتة (${others.size})" else "بقية القائمة (${others.size})",
                                 modifier = Modifier.padding(top = if (first) 0.dp else 10.dp, bottom = AppSpace2)
                             )
                         }
-                        priceRows(others, "o_", currency, prices, edited, history, shortageByName, false, onCalc, onShowHistory)
+                        priceRows(others, "o_", currency, prices, edited, shortageByName, false, onCalc)
                     }
                     if (withPercent.isNotEmpty()) {
                         item(key = "titleWithPercent") {
-                            val first = recentlyEdited.isEmpty() && inShortage.isEmpty() && others.isEmpty()
+                            val first = inShortage.isEmpty() && others.isEmpty()
                             AppSectionTitle(
                                 text = "لها نسبة ربح (${withPercent.size})",
                                 modifier = Modifier.padding(top = if (first) 0.dp else 10.dp, bottom = AppSpace2)
                             )
                         }
-                        priceRows(withPercent, "w_", currency, prices, edited, history, shortageByName, false, onCalc, onShowHistory)
+                        priceRows(withPercent, "w_", currency, prices, edited, shortageByName, false, onCalc)
                     }
                 }
             }
@@ -367,11 +331,9 @@ private fun LazyListScope.priceRows(
     currency: String,
     prices: Map<String, Double>,
     edited: androidx.compose.runtime.snapshots.SnapshotStateMap<String, String>,
-    history: Map<String, List<PriceChange>>,
     shortageByName: Map<String, List<Material>>,
     showShortage: Boolean,
-    onCalc: (String) -> Unit,
-    onShowHistory: (String) -> Unit
+    onCalc: (String) -> Unit
 ) {
     itemsIndexed(list, key = { _, c -> keyPrefix + c.id }, contentType = { _, _ -> "priceRow" }) { rowIndex, item ->
 androidx.compose.foundation.layout.Box(Modifier.then(tierAnimateItem())) {
@@ -383,8 +345,6 @@ androidx.compose.foundation.layout.Box(Modifier.then(tierAnimateItem())) {
             // قيمة الحقل نص قابل للتحليل مجدداً (بلا ".0" ولا 1.1E7).
             value = edited[item.name] ?: prices[item.name]?.toEditText() ?: "",
             effectivePrice = effective,
-            history = history[item.name.trim()].orEmpty(),
-            onShowHistory = { onShowHistory(item.name) },
             onCalc = { onCalc(item.name) },
             shortageRows = if (showShortage) shortageByName[item.name.trim()].orEmpty() else emptyList(),
             onValueChange = { edited[item.name] = it.filter { c -> c.isDigit() || c == '.' || c == ',' || c == '٫' } }
@@ -404,8 +364,6 @@ internal fun PriceRow(
     currency: String,
     value: String,
     effectivePrice: Double?,
-    history: List<PriceChange>,
-    onShowHistory: () -> Unit,
     shortageRows: List<Material>,
     onCalc: () -> Unit,
     onValueChange: (String) -> Unit
@@ -438,9 +396,6 @@ internal fun PriceRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (history.isNotEmpty()) {
-                    PriceChangeBadge(history = history, onClick = onShowHistory)
-                }
                 if (shortageRows.isNotEmpty()) {
                     val qty = shortageRows.joinToString(" + ") { it.quantityLabel() }
                     val total = if (effectivePrice == null) null

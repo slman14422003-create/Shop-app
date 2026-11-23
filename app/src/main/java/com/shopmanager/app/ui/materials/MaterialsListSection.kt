@@ -110,7 +110,7 @@ internal fun MaterialsHeader(
     onSearchQueryChange: (String) -> Unit = {},
     onSavePrices: () -> Unit = {},
     pricesChangedCount: Int = 0,
-    onShowChangedPrices: () -> Unit = {}
+    onShowPriceList: () -> Unit = {}
 ) {
     Column(Modifier.fillMaxWidth()) {
         ScreenTopBar(
@@ -131,7 +131,7 @@ internal fun MaterialsHeader(
                         if (tab == 0) ActionSpec(Icons.Default.Sell, "الأسعار") { onTogglePrices() }
                         else ActionSpec(Icons.Default.Inventory2, "المواد") { onTogglePrices() },
                         ActionSpec(Icons.Rounded.Share, "مشاركة") { onShare() },
-                        if (tab == 1) ActionSpec(Icons.Default.PriceChange, "الأسعار المتغيّرة") { onShowChangedPrices() } else null
+                        if (tab == 1) ActionSpec(Icons.Default.PriceChange, "قائمة الأسعار") { onShowPriceList() } else null
                     )
                 )
             }

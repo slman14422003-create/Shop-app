@@ -125,3 +125,11 @@
 - result of first run: build, APK packaging and emulator boot succeeded; only :baselineprofile:connectedNonMinifiedReleaseAndroidTest failed ("There were failing tests"), the log does not show which assertion
 - changes: macrobenchmark suppressErrors for emulator in baselineprofile/build.gradle.kts; generator grants POST_NOTIFICATIONS and dismisses first-run dialogs; workflow no longer stops at the gradle failure, it saves logcat plus test reports as artifact baseline-diagnostics-N, then the validate step fails with a clear message if no profile exists
 - next: if it fails again, read the test report from the diagnostics artifact
+
+## removed variable-prices feature (الأسعار المتغيّرة)
+- removed: ChangedPricesScreen/ChangedPricesImage (share image/pdf), PriceHistoryUi (row badge + history dialog), PriceHistoryStore/PriceChange, MaterialsRepository.listenPriceHistory + history writes in setPrice(s), MaterialsViewModel.priceHistory, "عُدّلت أسعارها مؤخراً" section in the prices tab, assistant price-change lines (QUERY_PRICE rows, summary row), release note id 2
+- kept untouched: profit percent flow (ProfitCalcSheet, setProfitPercent, material_profit_percent, "لها نسبة ربح" section, withPercent ordering) and the pending-edits save counter on the prices tab (it is not the variable-prices feature)
+- new: PriceListScreen.kt (PriceListOverlay, list only, opened by the "قائمة الأسعار" action on the prices tab); home "الأسعار" card now shows how many materials have a price
+- data cleanup: LegacyPriceHistoryCleanup runs once per device (flag shop_legacy_cleanup/price_history_removed_v1): clears local prefs shop_price_history + shop_changed_prices_view and deletes all docs in material_price_history; retries next launch if the cloud delete fails
+- firestore.rules for material_price_history left as is on purpose (old app versions still batch-write history with price saves; tightening it now would make their price saves fail and the cleanup needs delete)
+- not compiled here: verify via ci

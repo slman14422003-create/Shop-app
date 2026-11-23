@@ -3,8 +3,6 @@ package com.shopmanager.app.data.onboarding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.PriceChange
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
@@ -139,28 +137,6 @@ object IntroContent {
                     Icons.Default.AutoAwesome,
                     "شاشة بداية وشرح للميزات",
                     "سبلاش جديد، وشرح متتابع للمستخدم الجديد وللميزات عند كل تحديث."
-                )
-            )
-        ),
-        ReleaseNotes(
-            id = 2,
-            title = "تحديث الأسعار",
-            subtitle = "شاشة الأسعار المتغيّرة صارت أوضح وأسهل",
-            features = listOf(
-                IntroFeature(
-                    Icons.Default.PriceChange,
-                    "تبويبان للأسعار",
-                    "الأسعار المتغيّرة أولاً، ثم قائمة الأسعار لكل المواد التي لها نسبة ربح."
-                ),
-                IntroFeature(
-                    Icons.Default.Tune,
-                    "تعديل النسبة بلمسة",
-                    "اضغط على أي مادة متغيّرة لترى طريقة الحساب وتعدّل النسبة المئوية."
-                ),
-                IntroFeature(
-                    Icons.Default.DeleteSweep,
-                    "مسح تلقائي ويدوي",
-                    "تختفي الأسعار المتغيّرة بعد يومين، أو امسحها بزر في الأعلى. موادك وأسعارك لا تُحذف أبداً."
                 )
             )
         )

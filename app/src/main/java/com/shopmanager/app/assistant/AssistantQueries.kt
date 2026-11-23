@@ -4,7 +4,6 @@ import com.shopmanager.app.assistant.engine.ArabicText
 import com.shopmanager.app.assistant.engine.Command
 import com.shopmanager.app.assistant.engine.Intent
 import com.shopmanager.app.assistant.engine.Period
-import com.shopmanager.app.data.materials.PriceChange
 import com.shopmanager.app.ui.common.Formatters
 
 /** أجوبة أوامر القراءة فقط (تُحسب من لقطة البيانات في الذاكرة، بلا شبكة). */
@@ -18,7 +17,6 @@ object AssistantQueries {
     fun answer(
         cmd: Command,
         data: AssistantData,
-        priceHistory: Map<String, List<PriceChange>>,
         now: Long
     ): AssistantCard.Answer? {
         val cur = data.currency
@@ -87,10 +85,6 @@ object AssistantQueries {
                 } else {
                     val rows = ArrayList<CardField>()
                     rows.add(CardField("السعر", money(price, cur)))
-                    priceHistory[key]?.maxByOrNull { it.at }?.let { ch ->
-                        rows.add(CardField("آخر تحديث", "منذ ${daysAgo(ch.at, now)}"))
-                        ch.oldPrice?.let { rows.add(CardField("السعر السابق", money(it, cur))) }
-                    }
                     AssistantCard.Answer("سعر $key", rows)
                 }
             }
@@ -108,7 +102,7 @@ object AssistantQueries {
                     CardField(n, listOfNotNull(if (inShort) "بالنواقص" else null, p?.let { money(it, cur) }).joinToString(" • "))
                 })
             }
-            Intent.SUMMARY -> summary(cmd.period ?: Period.TODAY, data, priceHistory, now)
+            Intent.SUMMARY -> summary(cmd.period ?: Period.TODAY, data, now)
             Intent.CALCULATE -> AssistantCard.Answer(
                 "نتيجة الحساب",
                 listOf(CardField(cmd.expression ?: "", Formatters.number(cmd.result ?: 0.0)))
@@ -117,21 +111,19 @@ object AssistantQueries {
         }
     }
 
-    private fun summary(period: Period, data: AssistantData, history: Map<String, List<PriceChange>>, now: Long): AssistantCard.Answer {
+    private fun summary(period: Period, data: AssistantData, now: Long): AssistantCard.Answer {
         val span = when (period) { Period.TODAY -> 1L; Period.WEEK -> 7L; Period.MONTH -> 30L }
         val since = now - span * DAY
         val title = when (period) { Period.TODAY -> "ملخص اليوم"; Period.WEEK -> "ملخص الأسبوع"; Period.MONTH -> "ملخص الشهر" }
         val cur = data.currency
         val newDebts = data.debts.filter { it.createdAt >= since }
         val newShortages = data.materials.filter { it.updatedAt >= since }
-        val priceChanges = history.values.sumOf { l -> l.count { it.at >= since } }
         val totalDebts = data.persons.filter { it.amount > 0 }.sumOf { it.amount }
         return AssistantCard.Answer(
             title,
             listOf(
                 CardField("ديون جديدة", "${Formatters.number(newDebts.size.toDouble())} • ${money(newDebts.sumOf { it.amount }, cur)}"),
                 CardField("نواقص أُضيفت", Formatters.number(newShortages.size.toDouble())),
-                CardField("أسعار تغيّرت", Formatters.number(priceChanges.toDouble())),
                 CardField("إجمالي الديون الآن", money(totalDebts, cur))
             )
         )

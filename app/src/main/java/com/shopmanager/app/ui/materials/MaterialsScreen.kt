@@ -75,9 +75,8 @@ fun MaterialsScreen(
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
-    val priceHistory by viewModel.priceHistory.collectAsStateWithLifecycle()
     val profitPercents by viewModel.profitPercents.collectAsStateWithLifecycle()
-    var showChangedPrices by remember { mutableStateOf(false) }
+    var showPriceList by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(0) }
     var search by remember { mutableStateOf("") }
     // REDESIGN ("شريط البحث لازم يكون زر في الشريط العلوي يتوسع بواجهة لحالة
@@ -212,7 +211,7 @@ fun MaterialsScreen(
                 onSearchQueryChange = { search = it },
                 onSavePrices = { savePricesNow() },
                 pricesChangedCount = changedPricesCount,
-                onShowChangedPrices = { showChangedPrices = true }
+                onShowPriceList = { showPriceList = true }
             )
         }
         // REDESIGN: no `floatingActionButton` slot here anymore — "مادة
@@ -290,7 +289,6 @@ fun MaterialsScreen(
                     catalogItems = catalog,
                     materials = state.materials,
                     prices = state.prices,
-                    history = priceHistory,
                     edited = editedPrices,
                     search = search,
                     profitPercents = profitPercents,
@@ -300,35 +298,11 @@ fun MaterialsScreen(
         }
         }
     }
-    if (showChangedPrices) {
-        BackHandler { showChangedPrices = false }
-        ChangedPricesOverlay(
-            history = priceHistory,
+    if (showPriceList) {
+        PriceListOverlay(
             percents = profitPercents,
             prices = state.prices,
-            onSetProfit = viewModel::setProfitPercent,
-            onBack = { showChangedPrices = false },
-            onShare = { items, asPdf ->
-                scope.launch {
-                    try {
-                        if (asPdf) {
-                            val uri = withContext(Dispatchers.Default) {
-                                ChangedPricesImage.generatePdf(context, items, brandColor)
-                            }
-                            com.shopmanager.app.ui.common.ReportFiles.share(context, listOf(uri), "application/pdf", "مشاركة الأسعار المعدّلة")
-                        } else {
-                            val uris = withContext(Dispatchers.Default) {
-                                ChangedPricesImage.generateAll(context, items, brandColor)
-                            }
-                            com.shopmanager.app.ui.common.ReportFiles.share(context, uris, "image/png", "مشاركة الأسعار المعدّلة")
-                        }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        android.widget.Toast.makeText(context, "تعذرت المشاركة", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
+            onBack = { showPriceList = false }
         )
     }
     }

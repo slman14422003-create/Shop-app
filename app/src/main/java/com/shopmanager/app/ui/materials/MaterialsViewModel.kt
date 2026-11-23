@@ -15,8 +15,7 @@ import com.shopmanager.app.data.materials.MaterialCatalogItem
 import com.shopmanager.app.data.materials.MaterialUnit
 import com.shopmanager.app.data.materials.MissingFinderStore
 import com.shopmanager.app.data.materials.PendingMaterial
-import com.shopmanager.app.data.materials.PriceChange
-import com.shopmanager.app.data.materials.PriceHistoryStore
+import com.shopmanager.app.data.materials.LegacyPriceHistoryCleanup
 import com.shopmanager.app.data.materials.MaterialsRepository
 import com.shopmanager.app.data.notifications.RemoteChangeProcessor
 import com.shopmanager.app.data.notifications.SelfChangeLedger
@@ -126,11 +125,6 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     private val usage = LearningHub.usage(application)
     private val learnVersion = MutableStateFlow(0)
 
-    val priceHistory: StateFlow<Map<String, List<PriceChange>>> = repo.listenPriceHistory()
-        .distinctUntilChanged()
-        .retryOnError { }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
-
     val profitPercents: StateFlow<Map<String, Double>> = repo.listenProfitPercents()
         .distinctUntilChanged()
         .retryOnError { }
@@ -144,7 +138,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         }
         observeResolved()
         observeSharedLearning()
-        viewModelScope.launch(Dispatchers.IO) { PriceHistoryStore.migrateLegacy(getApplication(), repo) }
+        viewModelScope.launch(Dispatchers.IO) { LegacyPriceHistoryCleanup.run(getApplication(), repo) }
     }
 
     /**
@@ -532,11 +526,9 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setPrice(materialName: String, price: Double) {
-        val before = uiState.value.prices[materialName]
         viewModelScope.launch {
             try {
-                // سجل التغيّر يُكتب في نفس الدفعة (هذا الجهاز فقط يكتبه).
-                repo.setPrice(materialName, price, before, recordHistory = true)
+                repo.setPrice(materialName, price)
                 _message.value = "تم حفظ السعر"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
@@ -549,10 +541,9 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     /** حفظ كل الأسعار المعدّلة دفعة واحدة في السحابة مع رسالة واحدة. */
     fun setPrices(prices: Map<String, Double>) {
         if (prices.isEmpty()) return
-        val before = uiState.value.prices
         viewModelScope.launch {
             try {
-                repo.setPrices(prices, before, recordHistory = true)
+                repo.setPrices(prices)
                 _message.value = if (prices.size == 1) "تم حفظ السعر" else "تم حفظ ${prices.size} أسعار"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
