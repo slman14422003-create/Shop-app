@@ -29173,9 +29173,6 @@ HSPLcom/shopmanager/app/data/materials/PriceChange;->getAt()J
 Lcom/shopmanager/app/data/materials/PriceHistoryStore;
 HSPLcom/shopmanager/app/data/materials/PriceHistoryStore;-><clinit>()V
 HSPLcom/shopmanager/app/data/materials/PriceHistoryStore;-><init>()V
-HSPLcom/shopmanager/app/data/materials/PriceHistoryStore;->migrateLegacy(Landroid/content/Context;Lcom/shopmanager/app/data/materials/MaterialsRepository;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-Lcom/shopmanager/app/data/materials/PriceHistoryStore$migrateLegacy$1;
-HSPLcom/shopmanager/app/data/materials/PriceHistoryStore$migrateLegacy$1;-><init>(Lcom/shopmanager/app/data/materials/PriceHistoryStore;Lkotlin/coroutines/Continuation;)V
 Lcom/shopmanager/app/data/notes/NotesRepository;
 HSPLcom/shopmanager/app/data/notes/NotesRepository;-><clinit>()V
 HSPLcom/shopmanager/app/data/notes/NotesRepository;-><init>()V
