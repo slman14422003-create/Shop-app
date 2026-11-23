@@ -504,7 +504,7 @@ fun DebtsScreen(
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        android.widget.Toast.makeText(context, "تعذرت المشاركة", android.widget.Toast.LENGTH_SHORT).show()
+                        com.shopmanager.app.ui.common.Flash.err(context, "تعذرت المشاركة")
                     }
                 }
             },
@@ -518,7 +518,7 @@ fun DebtsScreen(
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        android.widget.Toast.makeText(context, "تعذرت المشاركة", android.widget.Toast.LENGTH_SHORT).show()
+                        com.shopmanager.app.ui.common.Flash.err(context, "تعذرت المشاركة")
                     }
                 }
             },

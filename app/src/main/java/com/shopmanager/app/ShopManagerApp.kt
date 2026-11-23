@@ -874,6 +874,7 @@ internal fun ShopManagerApp(
         ) {
             GlassSnackbarHost(globalSnackHost, Modifier.align(Alignment.BottomCenter))
         }
+        com.shopmanager.app.ui.common.FlashHost()
 
         if (pillVisible) {
             AppBottomBar(

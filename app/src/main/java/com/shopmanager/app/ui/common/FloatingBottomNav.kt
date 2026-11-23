@@ -160,25 +160,10 @@ val LocalFloatingBottomNavHeight = compositionLocalOf { 0.dp }
  */
 @Composable
 fun GlassSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
-    // مدة قصيرة موحّدة لكل رسائل التطبيق (حذف/إضافة/تعديل…): الرسالة العادية ثانية ونصف،
-    // ومع زر "تراجع" ثانيتان ونصف (تكفي للضغط)، والخطأ ثلاث ثوانٍ. تُغلق قبل مهلة Material الطويلة
-    // (4s/10s) فلا تبقى فوق القائمة وتزعج.
+    // كل رسائل التطبيق (حذف/إضافة/تعديل/خطأ + زر تراجع) تُعرض الآن في كبسولة الحالة العائمة
+    // أعلى الشاشة ([FlashHost]) بدل الـ Snackbar السفلية.
     val current = hostState.currentSnackbarData
-    LaunchedEffect(current) {
-        current?.let { d ->
-            val ms = when {
-                d.visuals.message.startsWith("خطأ") -> 3000L
-                d.visuals.actionLabel != null -> 2500L
-                else -> 1500L
-            }
-            kotlinx.coroutines.delay(ms)
-            d.dismiss()
-        }
-    }
-    SnackbarHost(
-        hostState = hostState,
-        modifier = modifier.padding(bottom = LocalFloatingBottomNavHeight.current + 8.dp)
-    ) { data -> GlassSnackbar(data) }
+    LaunchedEffect(current) { current?.let { Flash.fromSnackbar(it) } }
 }
 
 /**

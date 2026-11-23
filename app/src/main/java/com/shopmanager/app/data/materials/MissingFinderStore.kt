@@ -547,9 +547,29 @@ class MissingFinderStore(context: Context) {
         return if (e >= 1f) max(MIN_COOLDOWN_DAYS, e * 0.6f) else DEFAULT_COOLDOWN_DAYS
     }
 
+    /**
+     * نوافذ (30 دقيقة) سُجّل فيها توفّر عدد كبير من المواد دفعة واحدة = "مسح الكل" أو تفريغ القائمة،
+     * لا شراء حقيقي لكل مادة. هذه لا تُعطي فترة هدوء طويلة، وإلا اختفت كل الاقتراحات أياماً.
+     */
+    private var bulkWindows: Set<Long> = emptySet()
+
+    private fun refreshBulkWindows() {
+        val counts = HashMap<Long, Int>()
+        for (st in statsMap.values) if (isResolved(st)) counts.merge(st.lastResolved / BULK_WINDOW_MS, 1, Int::plus)
+        bulkWindows = counts.filterValues { it >= BULK_MIN_ITEMS }.keys
+    }
+
+    private fun isBulkResolved(s: Stat): Boolean {
+        if (!isResolved(s)) return false
+        val w = s.lastResolved / BULK_WINDOW_MS
+        return w in bulkWindows || (w - 1) in bulkWindows || (w + 1) in bulkWindows
+    }
+
     private fun inCooldown(s: Stat, now: Long): Boolean {
         if (!isResolved(s)) return false
         val days = (now - s.lastResolved).toFloat() / DAY_MS
+        // مسح جماعي: يوم واحد فقط، ثم تعود للاقتراح حسب نمطها.
+        if (isBulkResolved(s)) return days < 1f
         return days < cooldownDays(s)
     }
 
@@ -710,6 +730,7 @@ class MissingFinderStore(context: Context) {
         val now = System.currentTimeMillis()
         val skip = exclude.map { key(it) }.toHashSet()
         dbg("suggested: items=${items.size} stats=${statsMap.size} pending=${skip.size} matched=${items.count { statsMap.containsKey(key(it.name)) }}")
+        refreshBulkWindows()
         val partnerBoost = HashMap<String, Double>()
         for (p in exclude) {
             val m = pairsMap[key(p)] ?: continue
@@ -749,6 +770,24 @@ class MissingFinderStore(context: Context) {
             }
         }
         dbg("suggested rows=${rows.size} noStat=$dbgNoStat zeroScore=$dbgZero addedZero=$dbgAddedZero resolvedUnder24h=$dbgResolvedToday")
+        // اقتراحات يومية دائماً: إن لم يكفِ ما سبق (فترات هدوء، مسح الكل…) نكمل بمواد سبق طلبها،
+        // بترتيب يتبدّل كل يوم (بذرة = رقم اليوم) فيرى المستخدم مجموعة جديدة كل صباح.
+        if (rows.size < limit) {
+            val have = rows.map { key(it.item.name) }.toHashSet()
+            val day = now / DAY_MS
+            val fill = items.asSequence()
+                .filter { key(it.name) !in skip && key(it.name) !in have }
+                .mapNotNull { item -> statsMap[key(item.name)]?.takeIf { it.added > 0 }?.let { item to it } }
+                .map { (item, st) ->
+                    val jitter = ((key(item.name).hashCode().toLong() * 31 + day * 7919) and 0xFFFF).toDouble() / 0xFFFF
+                    Row(item, ln(1.0 + st.added) + jitter * 1.5, 2)
+                }
+                .sortedByDescending { it.score }
+                .take(limit - rows.size)
+                .toList()
+            rows += fill
+            dbg("suggested daily fill=${fill.size}")
+        }
         return rows
             .sortedWith(
                 compareBy<Row> { if (it.tier == 2) 2 else if (frequentOnly) it.tier else 0 }
@@ -899,6 +938,8 @@ class MissingFinderStore(context: Context) {
         const val KEY_MIGRATED = "events_migrated_v1"
         const val KEY_PURGE_AT = "events_purge_at"
         const val DAY_MS = 24L * 60 * 60 * 1000
+        const val BULK_WINDOW_MS = 30L * 60 * 1000
+        const val BULK_MIN_ITEMS = 8
         const val MAX_PARTNERS = 8
         const val MAX_BATCH = 30
         const val MAX_EVENTS = 6000

@@ -239,6 +239,7 @@ fun SettingsScreen(
         if (uri != null && debtsViewModel != null && materialsViewModel != null) {
             isExportingFile = true
             exportFileStatus = null
+            com.shopmanager.app.ui.common.Flash.busy(context, "جارٍ التصدير…")
             scope.launch {
                 try {
                     val json = BackupManager.buildSnapshotJson(debtsRepoForBackup, materialsRepoForBackup)
@@ -248,8 +249,10 @@ fun SettingsScreen(
                         } ?: throw java.io.IOException("تعذر فتح الملف للكتابة")
                     }
                     exportFileStatus = "تم حفظ الملف بنجاح ✅ يمكنك نقله لجهاز آخر أو حفظه بمكان آمن."
+                    com.shopmanager.app.ui.common.Flash.ok(context, "تم التصدير")
                 } catch (e: Exception) {
                     exportFileStatus = "تعذر التصدير: ${e.message ?: "حاول مرة أخرى"}"
+                    com.shopmanager.app.ui.common.Flash.err(context, exportFileStatus ?: "تعذر التصدير")
                 } finally {
                     isExportingFile = false
                 }
@@ -387,13 +390,16 @@ fun SettingsScreen(
     fun runRestore(backup: BackupManager.BackupInfo) {
         isRestoring = true
         restoreStatus = null
+        com.shopmanager.app.ui.common.Flash.busy(context, "جارٍ الاستعادة…")
         scope.launch {
             try {
                 BackupManager.restore(backup, debtsRepoForBackup, materialsRepoForBackup)
                 restoreStatus = "تمت الاستعادة بنجاح ✅"
+                com.shopmanager.app.ui.common.Flash.ok(context, "تمت الاستعادة بنجاح")
                 dismissedServerErrorBanner = true
             } catch (e: Exception) {
                 restoreStatus = "تعذرت الاستعادة: ${e.message ?: "تحقق من الاتصال بالإنترنت"}"
+                com.shopmanager.app.ui.common.Flash.err(context, restoreStatus ?: "تعذرت الاستعادة")
             } finally {
                 isRestoring = false
             }
@@ -406,6 +412,7 @@ fun SettingsScreen(
     fun runRestoreFromUri(uri: Uri) {
         isRestoring = true
         restoreStatus = null
+        com.shopmanager.app.ui.common.Flash.busy(context, "جارٍ الاستعادة…")
         scope.launch {
             try {
                 val text = withContext(Dispatchers.IO) {
@@ -414,9 +421,11 @@ fun SettingsScreen(
                 }
                 BackupManager.restoreFromJsonText(text, debtsRepoForBackup, materialsRepoForBackup)
                 restoreStatus = "تمت الاستعادة من الملف بنجاح ✅"
+                com.shopmanager.app.ui.common.Flash.ok(context, "تمت الاستعادة من الملف بنجاح")
                 dismissedServerErrorBanner = true
             } catch (e: Exception) {
                 restoreStatus = "تعذرت الاستعادة: ${e.message ?: "تأكد أن الملف نسخة احتياطية صالحة"}"
+                com.shopmanager.app.ui.common.Flash.err(context, restoreStatus ?: "تعذرت الاستعادة")
             } finally {
                 isRestoring = false
             }
@@ -468,6 +477,7 @@ fun SettingsScreen(
     fun syncNow() {
         if (isManualSyncing) return
         isManualSyncing = true
+        com.shopmanager.app.ui.common.Flash.busy(context, "جارٍ المزامنة…")
         scope.launch {
             val before = lastSyncedAt
             com.shopmanager.app.data.sync.SyncRetry.forceReconnect()
@@ -485,6 +495,7 @@ fun SettingsScreen(
             }
             lastSyncedAt = com.shopmanager.app.data.sync.SyncStatusStore.lastSyncedAt(context)
             isManualSyncing = false
+            com.shopmanager.app.ui.common.Flash.ok(context, "تمت المزامنة")
         }
     }
 
@@ -496,6 +507,7 @@ fun SettingsScreen(
             val freed = withContext(Dispatchers.IO) { AppCacheManager.clear(context) }
             cacheSizeBytes = withContext(Dispatchers.IO) { AppCacheManager.sizeBytes(context) }
             cacheStatus = if (freed > 0) "تم تحرير ${AppCacheManager.format(freed)} ✅" else "لا يوجد شيء لمسحه"
+            com.shopmanager.app.ui.common.Flash.auto(context, cacheStatus ?: "")
             isClearingCache = false
         }
     }

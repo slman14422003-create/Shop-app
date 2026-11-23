@@ -104,13 +104,13 @@ fun AssistantSettingsScreen(assistant: AssistantViewModel, onBack: () -> Unit) {
                     AppPillButton("تصدير", {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("dictionary", assistant.exportDictionary()))
-                        Toast.makeText(context, "نُسخ القاموس إلى الحافظة", Toast.LENGTH_SHORT).show()
+                        com.shopmanager.app.ui.common.Flash.ok(context, "نُسخ القاموس إلى الحافظة")
                     }, Modifier.weight(1f), tonal = true, height = 46.dp)
                     AppPillButton("استيراد من الحافظة", {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val t = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
                         val n = if (t.isBlank()) 0 else assistant.importDictionary(t)
-                        Toast.makeText(context, "تم استيراد $n اسماً", Toast.LENGTH_SHORT).show()
+                        com.shopmanager.app.ui.common.Flash.ok(context, "تم استيراد $n اسماً")
                     }, Modifier.weight(1f), tonal = true, height = 46.dp)
                 }
             }

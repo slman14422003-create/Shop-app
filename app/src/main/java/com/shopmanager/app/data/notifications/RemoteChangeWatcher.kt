@@ -193,7 +193,7 @@ object RemoteChangeWatcher {
     private fun handleDebts(ctx: Context, snap: QuerySnapshot) {
         val records = ArrayList<DebtRecord>(snap.size())
         for (doc in snap.documents) {
-            records.add(DebtRecord(doc.id, doc.getString("personId") ?: "", doc.getDouble("amount") ?: 0.0))
+            records.add(DebtRecord(doc.id, doc.getString("personId") ?: "", doc.getDouble("amount") ?: 0.0, doc.metadata.hasPendingWrites()))
         }
         val ok = trusted(snap)
         if (!personsReady) {
@@ -244,7 +244,8 @@ object RemoteChangeWatcher {
                     doc.id,
                     doc.getString("name") ?: "",
                     doc.getDouble("quantity") ?: 0.0,
-                    doc.getString("unit") ?: ""
+                    doc.getString("unit") ?: "",
+                    doc.metadata.hasPendingWrites()
                 )
             )
         }
@@ -255,7 +256,7 @@ object RemoteChangeWatcher {
     private fun handleNotes(ctx: Context, snap: QuerySnapshot) {
         val records = ArrayList<NoteRecord>(snap.size())
         for (doc in snap.documents) {
-            records.add(NoteRecord(doc.id, doc.getString("title") ?: "", doc.getString("content") ?: ""))
+            records.add(NoteRecord(doc.id, doc.getString("title") ?: "", doc.getString("content") ?: "", doc.metadata.hasPendingWrites()))
         }
         val fresh = RemoteChangeProcessor.newNotes(ctx, records, trusted(snap))
         if (fresh.isEmpty() || !notificationsOn()) return

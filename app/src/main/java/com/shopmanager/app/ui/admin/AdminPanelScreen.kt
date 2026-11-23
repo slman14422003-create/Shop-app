@@ -839,6 +839,7 @@ private fun ActionRow(
  * رأسي سلس بدل القفز المفاجئ (لا تُركَّب أصلاً حين لا توجد رسالة فلا مسافات فارغة). */
 @Composable
 private fun StatusLine(text: String, color: Color) {
+    androidx.compose.runtime.LaunchedEffect(text) { com.shopmanager.app.ui.common.Flash.auto(text) }
     val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
     AnimatedVisibility(
         visibleState = visibleState,

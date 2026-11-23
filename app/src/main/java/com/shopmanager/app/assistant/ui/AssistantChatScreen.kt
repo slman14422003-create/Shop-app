@@ -174,7 +174,7 @@ fun AssistantChatScreen(
                             Bubble(m, assistant, undoable, pinned = m.text in pinned, onPin = { assistant.pin(m.text) }) {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("message", m.text))
-                                Toast.makeText(context, "تم النسخ", Toast.LENGTH_SHORT).show()
+                                com.shopmanager.app.ui.common.Flash.ok(context, "تم النسخ")
                             }
                             if (!m.fromUser && m.chips.isNotEmpty() && index == messages.lastIndex) {
                                 ChipsRow(m.chips) { chip -> onChip(chip, assistant) { input = it } }

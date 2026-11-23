@@ -74,7 +74,7 @@ object PhoneUtils {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     } catch (e: Exception) {
-        if (showError) Toast.makeText(context, "تعذر فتح التطبيق على هذا الجهاز", Toast.LENGTH_SHORT).show()
+        if (showError) com.shopmanager.app.ui.common.Flash.err(context, "تعذر فتح التطبيق على هذا الجهاز")
         false
     }
 }

@@ -180,9 +180,22 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     /** أسماء ما هو ناقص الآن — لا يُقترح أبداً لأنه موجود على القائمة أصلاً. */
     private fun pendingNames(): List<String> = uiState.value.materials.map { it.name }
 
+    /** يتغيّر مرة كل يوم (عند منتصف الليل) لتتجدد الاقتراحات يومياً حتى لو بقي التطبيق مفتوحاً. */
+    private val dayTick: kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.flow {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
+            emit(now / 86_400_000L + cal.get(java.util.Calendar.DAY_OF_YEAR))
+            cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+            cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
+            cal.set(java.util.Calendar.SECOND, 5); cal.set(java.util.Calendar.MILLISECOND, 0)
+            kotlinx.coroutines.delay((cal.timeInMillis - now).coerceAtLeast(60_000L))
+        }
+    }
+
     val suggestions: StateFlow<List<MaterialCatalogItem>> = combine(
-        catalog, learnVersion, uiState.map { st -> st.materials.map { it.name } }.distinctUntilChanged()
-    ) { items, _, pending ->
+        catalog, learnVersion, uiState.map { st -> st.materials.map { it.name } }.distinctUntilChanged(), dayTick
+    ) { items, _, pending, _ ->
         finderStore.suggested(items, 12, pending, frequentOnly = true)
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

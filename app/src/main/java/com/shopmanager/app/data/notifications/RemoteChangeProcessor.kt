@@ -3,9 +3,10 @@ package com.shopmanager.app.data.notifications
 import android.content.Context
 import android.content.SharedPreferences
 
-data class DebtRecord(val id: String, val personId: String, val amount: Double)
-data class MaterialRecord(val id: String, val name: String, val quantity: Double, val unit: String)
-data class NoteRecord(val id: String, val title: String, val content: String)
+/** [localWrite] = Firestore يقول إن هذا المستند كتبه هذا الجهاز ولم يؤكده الخادم بعد (إشارة قاطعة "أنا كتبته"). */
+data class DebtRecord(val id: String, val personId: String, val amount: Double, val localWrite: Boolean = false)
+data class MaterialRecord(val id: String, val name: String, val quantity: Double, val unit: String, val localWrite: Boolean = false)
+data class NoteRecord(val id: String, val title: String, val content: String, val localWrite: Boolean = false)
 
 data class MaterialChange(val record: MaterialRecord, val isNew: Boolean)
 
@@ -72,7 +73,7 @@ object RemoteChangeProcessor {
         }
         if (previous == null || !trustworthy) return emptyList()
         return debts.filter { d ->
-            d.id !in previous && d.amount > 0 &&
+            d.id !in previous && d.amount > 0 && !d.localWrite &&
                 !SelfChangeLedger.isCreatedHere(context, SelfChangeLedger.KIND_DEBT, d.id)
         }
     }
@@ -89,7 +90,7 @@ object RemoteChangeProcessor {
         }
         if (previous == null || !trustworthy) return emptyList()
         return notes.filter { n ->
-            n.id !in previous && !SelfChangeLedger.isCreatedHere(context, SelfChangeLedger.KIND_NOTE, n.id)
+            n.id !in previous && !n.localWrite && !SelfChangeLedger.isCreatedHere(context, SelfChangeLedger.KIND_NOTE, n.id)
         }
     }
 
@@ -119,7 +120,7 @@ object RemoteChangeProcessor {
                 removed.add(id)
                 continue
             }
-            if (!SelfChangeLedger.isMaterialChangeHere(context, id, current[id])) {
+            if (!record.localWrite && !SelfChangeLedger.isMaterialChangeHere(context, id, current[id])) {
                 changed.add(MaterialChange(record, !previous.containsKey(id)))
             }
         }
