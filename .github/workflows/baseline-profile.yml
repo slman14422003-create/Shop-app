@@ -66,7 +66,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: |
-            gradle :app:generateReleaseBaselineProfile -PbaselineProfile=true --no-configuration-cache --stacktrace || true
+            gradle :app:generateReleaseBaselineProfile -PbaselineProfile=true --no-configuration-cache --stacktrace > gradle-profile.log 2>&1 || true
+            tail -n 120 gradle-profile.log
             adb logcat -d -v threadtime > logcat.txt || true
 
       - name: Upload diagnostics
@@ -76,6 +77,7 @@ jobs:
           name: baseline-diagnostics-${{ github.run_number }}
           path: |
             logcat.txt
+            gradle-profile.log
             baselineprofile/build/reports/androidTests/
             baselineprofile/build/outputs/androidTest-results/
             baselineprofile/build/outputs/connected_android_test_additional_output/
