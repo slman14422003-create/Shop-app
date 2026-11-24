@@ -127,7 +127,7 @@ jobs:
           {
             echo "### 🔏 توقيع الإصدار"
             echo '```'
-            "$APKSIGNER" verify --print-certs shop-manager-release.apk 2>&1 | grep -E "SHA-256|Signer #1 certificate DN" || true
+            "$APKSIGNER" verify --print-certs shop-manager-release.apk 2>&1 | grep -E "SHA-256|SHA-1|Signer #1 certificate DN" || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           "$APKSIGNER" verify shop-manager-release.apk
