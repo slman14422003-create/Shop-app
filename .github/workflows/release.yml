@@ -141,6 +141,24 @@ jobs:
             fi
           fi
 
+      - name: Export certificate fingerprints
+        run: |
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)
+          {
+            echo "=== apksigner ==="
+            [ -n "$APKSIGNER" ] && "$APKSIGNER" verify --print-certs -v shop-manager-release.apk 2>&1 | grep -iE "Signer #1 certificate (DN|SHA-1|SHA-256|MD5)|Verifies" || true
+            echo
+            echo "=== keytool ==="
+            keytool -printcert -jarfile shop-manager-release.apk 2>&1 | grep -E "SHA1|SHA256|Owner" || true
+            echo
+            echo "=== openssl ==="
+            if [ -n "$APKSIGNER" ]; then
+              "$APKSIGNER" verify --print-certs-pem shop-manager-release.apk 2>/dev/null | openssl x509 -noout -fingerprint -sha1 -fingerprint -sha256 2>&1 || true
+            fi
+          } > CERT_FINGERPRINTS.txt 2>&1 || true
+          cat CERT_FINGERPRINTS.txt
+          { echo '### 🔑 بصمات الشهادة'; echo '```'; cat CERT_FINGERPRINTS.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -148,6 +166,7 @@ jobs:
           path: |
             shop-manager-release.apk
             SHA256SUMS.txt
+            CERT_FINGERPRINTS.txt
           retention-days: 30
 
       # ملف mapping الخاص بـ R8 — بدونه ما بتقدر تفك تشفير (deobfuscate) أي
