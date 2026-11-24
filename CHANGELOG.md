@@ -1,3 +1,16 @@
+## v1.0.1248 — 2026-11-24
+- Upload via GitHub Manager (1)
+- Upload via GitHub Manager
+- Upload via GitHub Manager
+- perf: update baseline profile
+- Upload via GitHub Manager (1)
+- Upload via GitHub Manager (1)
+- Upload via GitHub Manager (2)
+- Upload via GitHub Manager (1)
+- Delete 25 items
+- Upload via GitHub Manager
+- Upload via GitHub Manager (2)
+
 ## v1.0.1246 — 2026-11-23
 - Upload via GitHub Manager
 
