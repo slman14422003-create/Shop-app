@@ -6,16 +6,13 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Easing
 import androidx.compose.runtime.snapshotFlow
 import kotlin.math.sin
 import kotlin.math.cos
 import kotlin.math.abs
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.State
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -24,9 +21,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -38,6 +37,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -50,6 +52,18 @@ import kotlin.random.Random
 
 private const val TWO_PI = 6.2831855f
 private const val PI_F = 3.1415927f
+
+// ساعة الروبوت الوحيدة: تحديث الرسم كل ~33ms (≈30fps) بدل كل إطار.
+private const val CLOCK_REST_MS = 26L
+
+/** موجة ذهاب وإياب (مثل RepeatMode.Reverse) من زمن واحد: تُعيد 0..1..0 مع الـ easing. */
+private fun reverseWave(t: Long, durMs: Int, easing: Easing): Float {
+    val p = (t % (durMs * 2L)).toFloat() / durMs
+    return easing.transform(if (p <= 1f) p else 2f - p)
+}
+
+/** دورة تتكرر من 0 إلى 1 (مثل RepeatMode.Restart) من زمن واحد. */
+private fun restartPhase(t: Long, durMs: Int): Float = (t % durMs).toFloat() / durMs
 private val CheekPink = Color(0xFFFF8FA3)
 private val HeadFill = Color(0xFF1D1D1F)
 private val ScreenFill = Color(0xFF000000)
@@ -68,7 +82,8 @@ fun robotDescription(mood: RobotMood): String = when (mood) {
 
 /**
  * الروبوت المتفاعل: رسم vector مسطّح بـ Canvas بلا صور. في وضع الأداء LOW (أو عند إيقاف الحركة من إعدادات المساعد)
- * لا توجد أي حركة، وتتبدّل الرسمة فقط عند تغيّر الحالة.
+ * لا توجد أي حركة، وتتبدّل الرسمة فقط عند تغيّر الحالة. MEDIUM: طفو ونظرة خفيفة؛ HIGH: كل الحركات الغنية.
+ * كل الحركات اللانهائية مشتقة من ساعة واحدة (~30fps) تتوقف خارج الشاشة وعند onStop.
  */
 @Composable
 fun RobotAvatar(
@@ -81,7 +96,8 @@ fun RobotAvatar(
 ) {
     val haloBase = MaterialTheme.colorScheme.primary
     val haloCache = remember { HaloCache() }
-    val animated = animate && com.shopmanager.app.data.performance.rememberInfiniteAnimationsAllowed()
+    // الحركة الخفيفة (طفو + نظرة التفكير) مسموحة في MEDIUM وHIGH؛ الغنية لـ HIGH فقط.
+    val animated = animate && com.shopmanager.app.data.performance.rememberInfiniteAnimationsAllowed(light = true)
     val outline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 
     // وضع الأداء العالي (HIGH): حركات إضافية — ميلان الرأس، تمايل الأنتينا ونبض توهّجها،
@@ -89,10 +105,6 @@ fun RobotAvatar(
     val rich = animated && LocalPerformanceTier.current == PerformanceTier.HIGH
     val listening = animated && mood == RobotMood.LISTENING
 
-    val waveState: State<Float> = if (listening) {
-        val tw = rememberInfiniteTransition(label = "listen")
-        tw.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "wave")
-    } else remember { mutableFloatStateOf(0f) }
     val levelSmooth = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(listening, levelState) {
         if (listening && levelState != null) {
@@ -102,45 +114,24 @@ fun RobotAvatar(
         } else levelSmooth.floatValue = 0f
     }
 
-    val floatState: State<Float>
-    val wanderState: State<Float>
-    val tiltState: State<Float>
-    val swayState: State<Float>
-    val glowState: State<Float>
-    val breatheState: State<Float>
-    val clockState: State<Float>
-    if (animated) {
-        val t = rememberInfiniteTransition(label = "robot")
-        floatState = t.animateFloat(-1f, 1f, infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Reverse), label = "float")
-        wanderState = t.animateFloat(-1f, 1f, infiniteRepeatable(tween(650, easing = LinearEasing), RepeatMode.Reverse), label = "wander")
-        if (rich) {
-            tiltState = t.animateFloat(-1f, 1f, infiniteRepeatable(tween(3600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "tilt")
-            swayState = t.animateFloat(-1f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "sway")
-            glowState = t.animateFloat(0f, 1f, infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
-            breatheState = t.animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe")
-        } else {
-            tiltState = remember { mutableFloatStateOf(0f) }
-            swayState = remember { mutableFloatStateOf(0f) }
-            glowState = remember { mutableFloatStateOf(0f) }
-            breatheState = remember { mutableFloatStateOf(0f) }
+    // ساعة واحدة لكل الحركات اللانهائية (float, wander, tilt, sway, glow, breathe, clock, wave):
+    // حالة زمن واحدة تُقرأ في مرحلة الرسم فقط وتُشتق منها كل القيم. تتوقف حين يخرج الروبوت
+    // من الشاشة، أو حين يتجاوز الـ lifecycle حالة STARTED (onStop) عبر rememberInfiniteAnimationsAllowed.
+    val view = LocalView.current
+    var onScreen by remember { mutableStateOf(true) }
+    val clockMs = remember { mutableLongStateOf(0L) }
+    val running = animated && onScreen
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        while (true) {
+            withFrameNanos { now -> clockMs.longValue = now / 1_000_000L }
+            delay(CLOCK_REST_MS)
         }
-        // الساعة اللانهائية: فقط عند الحاجة (الأداء العالي، أو نقاط التفكير/علامة الاستفهام) لتوفير المعالج في المتوازن.
-        clockState = if (rich || mood == RobotMood.THINKING || mood == RobotMood.CONFUSED)
-            t.animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "clock")
-        else remember { mutableFloatStateOf(0f) }
-    } else {
-        floatState = remember { mutableFloatStateOf(0f) }
-        wanderState = remember { mutableFloatStateOf(0f) }
-        tiltState = remember { mutableFloatStateOf(0f) }
-        swayState = remember { mutableFloatStateOf(0f) }
-        glowState = remember { mutableFloatStateOf(0f) }
-        breatheState = remember { mutableFloatStateOf(0f) }
-        clockState = remember { mutableFloatStateOf(0f) }
     }
     // دخول ناعم عند أول ظهور (نبضة نابضة).
     val intro = remember { Animatable(if (animated) 0f else 1f) }
     LaunchedEffect(animated) {
-        if (animated) { intro.snapTo(0f); intro.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessLow)) } else intro.snapTo(1f)
+        if (animated) { intro.snapTo(0f); intro.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing)) } else intro.snapTo(1f)
     }
     // تلويحة باليد من وقت لآخر (READY فقط، الأداء العالي).
     val waveArm = remember { Animatable(0f) }
@@ -149,12 +140,12 @@ fun RobotAvatar(
         if (rich && mood == RobotMood.READY) {
             delay(2500L)
             while (true) {
-                waveArm.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+                waveArm.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = FastOutSlowInEasing))
                 repeat(3) {
-                    waveArm.animateTo(0.72f, tween(190, easing = FastOutSlowInEasing))
-                    waveArm.animateTo(1f, tween(190, easing = FastOutSlowInEasing))
+                    waveArm.animateTo(0.72f, tween(com.shopmanager.app.data.performance.MotionSpecs.normalMs, easing = FastOutSlowInEasing))
+                    waveArm.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.normalMs, easing = FastOutSlowInEasing))
                 }
-                waveArm.animateTo(0f, tween(380, easing = FastOutSlowInEasing))
+                waveArm.animateTo(0f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = FastOutSlowInEasing))
                 delay(6500L + Random.nextLong(0L, 4500L))
             }
         }
@@ -162,20 +153,20 @@ fun RobotAvatar(
     // ذراعان للأعلى عند النجاح + شرارات احتفال.
     val armsUp = remember { Animatable(0f) }
     LaunchedEffect(animated, mood) {
-        armsUp.animateTo(if (animated && mood == RobotMood.SUCCESS) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow))
+        armsUp.animateTo(if (animated && mood == RobotMood.SUCCESS) 1f else 0f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing))
     }
     val burst = remember { Animatable(0f) }
     LaunchedEffect(animated, mood) {
         burst.snapTo(0f)
-        if (animated && mood == RobotMood.SUCCESS) burst.animateTo(1f, tween(950, easing = FastOutSlowInEasing))
+        if (animated && mood == RobotMood.SUCCESS) burst.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.burstMs, easing = FastOutSlowInEasing))
     }
     // قفزة عند اللمس.
     val hop = remember { Animatable(0f) }
     LaunchedEffect(pokeKey) {
         if (pokeKey > 0 && animated) {
             hop.snapTo(0f)
-            hop.animateTo(1f, tween(150, easing = FastOutSlowInEasing))
-            hop.animateTo(0f, spring(dampingRatio = 0.34f, stiffness = Spring.StiffnessMediumLow))
+            hop.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.fastMs, easing = FastOutSlowInEasing))
+            hop.animateTo(0f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing))
         }
     }
     var blink by remember { mutableStateOf(false) }
@@ -200,9 +191,9 @@ fun RobotAvatar(
         if (rich && mood == RobotMood.READY) {
             while (true) {
                 delay(1800L + Random.nextLong(0L, 2200L))
-                look.animateTo(if (Random.nextBoolean()) 1f else -1f, tween(360, easing = FastOutSlowInEasing))
+                look.animateTo(if (Random.nextBoolean()) 1f else -1f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = FastOutSlowInEasing))
                 delay(800L + Random.nextLong(0L, 900L))
-                look.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
+                look.animateTo(0f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = FastOutSlowInEasing))
             }
         } else look.snapTo(0f)
     }
@@ -211,13 +202,22 @@ fun RobotAvatar(
     LaunchedEffect(rich, animated, mood) {
         kick.snapTo(0f)
         if ((rich && mood != RobotMood.READY) || (animated && mood == RobotMood.LISTENING)) {
-            kick.animateTo(1f, tween(170, easing = FastOutSlowInEasing))
-            kick.animateTo(0f, spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMediumLow))
+            kick.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.fastMs, easing = FastOutSlowInEasing))
+            kick.animateTo(0f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing))
         }
     }
 
     val description = robotDescription(mood)
-    Canvas(modifier.size(size).semantics { contentDescription = description }) {
+    Canvas(
+        modifier
+            .size(size)
+            .onGloballyPositioned { c ->
+                val b = c.boundsInWindow()
+                val visible = c.isAttached && b.right > 0f && b.bottom > 0f && b.left < view.width && b.top < view.height
+                if (visible != onScreen) onScreen = visible
+            }
+            .semantics { contentDescription = description }
+    ) {
         val w = this.size.width
         val moodColor = when (mood) {
             RobotMood.READY -> Color.White
@@ -226,9 +226,17 @@ fun RobotAvatar(
             RobotMood.CONFUSED -> AssistantWarnOrange
             RobotMood.LISTENING -> Color(0xFF6EA8FE)
         }
-        val bob = if (animated) floatState.value * w * 0.018f else 0f
+        val t = if (animated) clockMs.longValue else 0L
+        val floatV = if (animated) reverseWave(t, 2200, LinearEasing) * 2f - 1f else 0f
+        val wanderV = if (animated) reverseWave(t, 650, LinearEasing) * 2f - 1f else 0f
+        val tiltV = if (rich) reverseWave(t, 3600, FastOutSlowInEasing) * 2f - 1f else 0f
+        val swayV = if (rich) reverseWave(t, 1500, FastOutSlowInEasing) * 2f - 1f else 0f
+        val glowV = if (rich) reverseWave(t, 1300, FastOutSlowInEasing) else 0f
+        val breatheV = if (rich) reverseWave(t, 2600, FastOutSlowInEasing) else 0f
+        val clockV = if (animated) restartPhase(t, 1200) else 0f
+        val wv = if (listening) restartPhase(t, 1800) else 0f
+        val bob = floatV * w * 0.018f
         val k = kick.value
-        val wv = waveState.value
         val lv = levelSmooth.floatValue
         val h = hop.value
         val jump = when {
@@ -238,17 +246,17 @@ fun RobotAvatar(
         } - h * w * 0.09f
         val shake = if (mood == RobotMood.CONFUSED) k * 7f else if (mood == RobotMood.THINKING) k * 3f else 0f
         val listenTilt = if (listening) sin(wv * TWO_PI) * 2.2f + lv * 3f else 0f
-        val tilt = tiltState.value * 2.4f + shake + listenTilt + h * 5f
-        val breathe = 1f + breatheState.value * 0.014f + if (listening) lv * 0.03f + k * 0.05f else 0f
-        val antennaSway = swayState.value * 7f + if (listening) sin(wv * TWO_PI * 2f) * 10f else 0f
-        val antennaGlow = if (listening) (wv * 2f) % 1f else glowState.value
+        val tilt = tiltV * 2.4f + shake + listenTilt + h * 5f
+        val breathe = 1f + breatheV * 0.014f + if (listening) lv * 0.03f + k * 0.05f else 0f
+        val antennaSway = swayV * 7f + if (listening) sin(wv * TWO_PI * 2f) * 10f else 0f
+        val antennaGlow = if (listening) (wv * 2f) % 1f else glowV
         val introV = intro.value
         val introScale = 0.55f + 0.45f * introV
 
         // هالة خلف الرأس بلون الحالة (تنبض مع الأداء العالي).
         if (rich) {
             val haloColor = if (mood == RobotMood.READY) haloBase else moodColor
-            val a = 0.10f + 0.10f * glowState.value + 0.08f * armsUp.value
+            val a = 0.10f + 0.10f * glowV + 0.08f * armsUp.value
             if (haloCache.w != w || haloCache.color != haloColor) {
                 haloCache.w = w; haloCache.color = haloColor
                 haloCache.brush = Brush.radialGradient(listOf(haloColor, Color.Transparent), Offset(w * .5f, w * .45f), w * .62f)
@@ -266,9 +274,9 @@ fun RobotAvatar(
                 rotate(tilt, Offset(w * .5f, w * .9f)) {
                     scale(breathe, breathe, Offset(w * .5f, w * .9f)) {
                         drawRobot(
-                            w, mood, moodColor, outline, wanderState.value, blink, look.value, antennaGlow, antennaSway,
+                            w, mood, moodColor, outline, wanderV, blink, look.value, antennaGlow, antennaSway,
                             listening = listening, rich = rich, wave = wv, level = lv,
-                            clock = clockState.value, armWave = waveArm.value, armsUp = armsUp.value, burst = burst.value
+                            clock = clockV, armWave = waveArm.value, armsUp = armsUp.value, burst = burst.value
                         )
                     }
                 }

@@ -14,7 +14,7 @@ import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.performance.PerformanceTier
 
 /**
- * يعرض الرقم النهائي فقط: لا عدّ تصاعدي ولا أرقام وسيطة (عند تغيّره يستقر بتلاشٍ وإزاحة خفيفة، انظر [valueSettle]).
+ * يعرض الرقم النهائي فقط: لا عدّ تصاعدي ولا أرقام وسيطة (عند تغيّره يستقر بتلاشٍ وإزاحة خفيفة، انظر [RollingNumberText]).
  * التنسيق يتم على الخيط الخفي ([AppCompute]) ولا يظهر النص إلا حين يجهز الرقم الصحيح
  * ([animate] = false تعني أن البيانات لم تُحمَّل بعد، فلا يظهر شيء).
  * التوقيع كما هو، فلا تغيير مطلوب في أي شاشة تستدعيه.
@@ -32,5 +32,10 @@ fun AnimatedCounterText(
     val text by produceState<String?>(null, targetValue, animate) {
         if (animate) value = withContext(AppCompute.dispatcher) { currentFormat(targetValue) }
     }
-    Text(text ?: "", modifier = modifier.valueSettle(text), style = style, fontWeight = fontWeight, maxLines = 1)
+    val shown = text
+    if (shown == null) {
+        Text("", modifier = modifier, style = style, fontWeight = fontWeight, maxLines = 1)
+    } else {
+        RollingNumberText(shown, targetValue, modifier, style = style.tabular(), fontWeight = fontWeight)
+    }
 }

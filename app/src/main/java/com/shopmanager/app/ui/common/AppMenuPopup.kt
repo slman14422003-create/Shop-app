@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Color
 import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.performance.PerformanceTier
+import com.shopmanager.app.data.performance.allowsRichMotion
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.updateTransition
@@ -93,7 +94,7 @@ fun AppMenuPopup(
     val transition = updateTransition(state, label = "menuPopup")
     val tier = LocalPerformanceTier.current
     // الأداء العالي: انبثاق نابض + بلور؛ المنخفض: ظهور فوري.
-    val rich = tier == PerformanceTier.HIGH
+    val rich = tier.allowsRichMotion
     val glass = rich && blurEnabled(strongOnly = true)
     val progress = transition.animateFloat(
         transitionSpec = {

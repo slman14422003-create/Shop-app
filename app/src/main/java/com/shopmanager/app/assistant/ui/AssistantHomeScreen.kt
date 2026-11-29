@@ -132,7 +132,7 @@ fun AssistantHomeScreen(
     val low = LocalPerformanceTier.current == PerformanceTier.LOW
     val borderColor by animateColorAsState(
         if (flash) Color.White else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-        animationSpec = tween(if (low) 0 else 280), label = "flash"
+        animationSpec = tween(if (low) 0 else MotionSpecs.normalMs), label = "flash"
     )
 
     val cur = data.currency
@@ -302,6 +302,7 @@ private fun SuggestionRow(s: HomeSuggestion, onAsk: (String) -> Unit) {
         SuggestionKind.PRICES_REVIEW -> "حان وقت مراجعة الأسعار" to null
         SuggestionKind.USUAL_CHECK -> "تفقّد المعتاد: ${names.joinToString("، ")}" to null
         SuggestionKind.STALE_MATERIALS -> "مواد تأخرت عن عادتها: ${names.joinToString("، ")}" to null
+        SuggestionKind.RECURRING_BUY -> "قرّبت تخلص: ${names.joinToString("، ")}" to com.shopmanager.app.assistant.engine.HabitSuggestions.addToShortagesCommand(names)
         else -> "مواد تتكرر في النواقص: ${names.joinToString("، ")}" to "ضيف ${names.joinToString(" و")} للنواقص"
     }
     AppRowSurface(RoundedCornerShape(20.dp)) {
@@ -335,7 +336,7 @@ private fun Staggered(index: Int, content: @Composable () -> Unit) {
     LaunchedEffect(Unit) {
         if (!skip) {
             delay(index * 50L)
-            p.animateTo(1f, tween(380, easing = MotionSpecs.claudeEasing))
+            p.animateTo(1f, tween(MotionSpecs.emphasizedMs, easing = MotionSpecs.claudeEasing))
             homeEntrancePlayed = true
         }
     }

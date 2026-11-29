@@ -363,6 +363,7 @@ internal fun HomeSuggestionCard(
         SuggestionKind.PRICES_REVIEW -> "\u0645\u0631\u0627\u062C\u0639\u0629 \u0627\u0644\u0623\u0633\u0639\u0627\u0631"
         SuggestionKind.STALE_MATERIALS -> "مواد غابت من فترة"
         SuggestionKind.FREQUENT_MATERIALS -> "الأكثر طلباً هذا الشهر"
+        SuggestionKind.RECURRING_BUY -> "قرّبت تخلص: ${suggestion.names.joinToString("، ")}"
         SuggestionKind.WITH_PENDING -> "غالباً بتنقص مع نواقصك"
         SuggestionKind.WEEKDAY_MATERIALS -> {
             val todayName = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")[
@@ -375,12 +376,16 @@ internal fun HomeSuggestionCard(
         SuggestionKind.DUE_MATERIALS -> suggestion.names.joinToString("\u060C ")
         SuggestionKind.USUAL_CHECK -> "\u0639\u0627\u062F\u0629 \u062A\u0631\u0627\u062C\u0639 \u0627\u0644\u0646\u0648\u0627\u0642\u0635 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0648\u0642\u062A"
         SuggestionKind.PRICES_REVIEW -> "\u062A\u0631\u0627\u062C\u0639 \u0627\u0644\u0623\u0633\u0639\u0627\u0631 \u0639\u0627\u062F\u0629 \u0641\u064A \u0647\u0630\u0627 \u0627\u0644\u0648\u0642\u062A"
+        SuggestionKind.RECURRING_BUY ->
+            suggestion.alerts.firstOrNull()?.let { com.shopmanager.app.assistant.engine.HabitSuggestions.recurringText(it) }
+                ?: suggestion.names.joinToString("، ")
         SuggestionKind.STALE_MATERIALS, SuggestionKind.FREQUENT_MATERIALS, SuggestionKind.WITH_PENDING,
         SuggestionKind.WEEKDAY_MATERIALS ->
             suggestion.names.joinToString("، ")
     }
     val action = when (suggestion.kind) {
         SuggestionKind.PRICES_REVIEW -> "\u0627\u0641\u062A\u062D \u0627\u0644\u0645\u0648\u0627\u062F"
+        SuggestionKind.RECURRING_BUY -> "افحص النواقص"
         else -> "\u0627\u0641\u062D\u0635 \u0627\u0644\u0646\u0648\u0627\u0642\u0635"
     }
     val shape = RoundedCornerShape(AppGroupLargeRadius)

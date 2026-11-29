@@ -217,7 +217,8 @@ fun ScreenTopBar(
     navigation: (@Composable () -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
     reservedIcons: Int = 1,
-    topInset: Boolean = true
+    topInset: Boolean = true,
+    titleModifier: Modifier = Modifier
 ) {
     val reserved = reservedIcons.coerceAtLeast(1)
     val titleStyle = MaterialTheme.typography.titleLarge.copy(fontSize = if (reserved >= 2) 22.sp else 24.sp)
@@ -228,7 +229,7 @@ fun ScreenTopBar(
             Row(Modifier.layoutId("actions"), verticalAlignment = Alignment.CenterVertically) { actions?.invoke(this) }
             Text(
                 title,
-                modifier = Modifier.layoutId("title"),
+                modifier = Modifier.layoutId("title").then(titleModifier),
                 style = titleStyle,
                 fontWeight = FontWeight.SemiBold,
                 color = titleColor,

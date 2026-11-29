@@ -296,12 +296,14 @@ internal fun HomeHeroCard(
                 }
             }
             Spacer(Modifier.height(AppSpace6))
+            androidx.compose.runtime.key(loading) {
             AnimatedAmount(
                 amount = if (loading) 0.0 else totalAmount,
                 suffix = " $currency",
                 style = appAmountStyle(AppAmountHeroSize),
                 format = { nf.format(it) }
             )
+            }
             Spacer(Modifier.height(AppSpaceLg))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpace10)) {
                 HeroFigure(Modifier.weight(1f), "متأخر", overdueAmount, " $currency", nf, semantic.danger)

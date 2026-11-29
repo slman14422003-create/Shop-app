@@ -1,6 +1,8 @@
 package com.shopmanager.app.data.learning
 
 import android.content.Context
+import com.shopmanager.app.assistant.engine.HabitSuggestions
+import com.shopmanager.app.assistant.engine.RecurringAlert
 import com.shopmanager.app.data.materials.MaterialCatalogItem
 import com.shopmanager.app.data.materials.MissingFinderStore
 import org.json.JSONArray
@@ -26,12 +28,15 @@ enum class SuggestionKind(val key: String) {
     /** مواد اعتادت أن تنقص مع ما هو ناقص الآن. */
     WITH_PENDING("w"),
     /** مواد تنقص عادةً في مثل هذا اليوم من الأسبوع. */
-    WEEKDAY_MATERIALS("k")
+    WEEKDAY_MATERIALS("k"),
+    /** مواد تُجلب بانتظام وقرّب موعدها (من عادات المساعد). يبقى آخر عنصر: الترتيب يُحفظ بالفهرس. */
+    RECURRING_BUY("b")
 }
 
 data class HomeSuggestion(
     val kind: SuggestionKind,
-    val names: List<String> = emptyList()
+    val names: List<String> = emptyList(),
+    val alerts: List<RecurringAlert> = emptyList()
 )
 
 /**
@@ -100,7 +105,8 @@ class UsageLearner(context: Context) {
         catalog: List<MaterialCatalogItem>,
         currentShortages: Collection<String>,
         max: Int,
-        rotate: Boolean = true
+        rotate: Boolean = true,
+        recurring: List<RecurringAlert> = emptyList()
     ): List<HomeSuggestion> {
         preload()
         if (rotate) rotateFrom = lastKind
@@ -130,6 +136,9 @@ class UsageLearner(context: Context) {
         val stale = store.staleNames(currentShortages, catalog, 3)
         if (stale.isNotEmpty()) {
             cands += Cand(HomeSuggestion(SuggestionKind.STALE_MATERIALS, stale), 2.4 + stale.size * 0.2)
+        }
+        HabitSuggestions.candidate(recurring)?.let { c ->
+            cands += Cand(HomeSuggestion(SuggestionKind.RECURRING_BUY, c.names, c.alerts), c.priority)
         }
         habit(UsageArea.MISSING_FINDER, slot)?.let {
             cands += Cand(HomeSuggestion(SuggestionKind.USUAL_CHECK), 2.0 + it)

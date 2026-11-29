@@ -34,15 +34,32 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
 
     // ------------------------------------------------------------------ واجهة عامة
 
-    @Volatile
-    private var cache: Pair<List<Long>, Indexes>? = null
+    private class CacheEntry(
+        val version: Long,
+        val persons: List<KnownPerson>,
+        val materials: List<KnownMaterial>,
+        val aliases: Map<String, String>,
+        val indexes: Indexes
+    )
 
+    @Volatile
+    private var cache: CacheEntry? = null
+
+    /** عدد مرات بناء الفهارس (للاختبارات). */
+    internal var indexBuilds = 0
+        private set
+
+    /**
+     * O(1): اللقطة ذات الإصدار (version > 0) تُقارن برقمها فقط. اللقطة بلا إصدار (0) تُقارن بهوية قوائمها.
+     */
     private fun indexesFor(snapshot: EngineSnapshot): Indexes {
-        val key = listOf(snapshot.version, snapshot.persons.size.toLong(), snapshot.materials.size.toLong(), snapshot.aliases.size.toLong(), snapshot.persons.sumOf { it.name.hashCode().toLong() }, snapshot.materials.sumOf { it.name.hashCode().toLong() }, snapshot.aliases.hashCode().toLong())
         val c = cache
-        if (c != null && c.first == key) return c.second
+        if (c != null && c.version == snapshot.version && (snapshot.version > 0L ||
+                (c.persons === snapshot.persons && c.materials === snapshot.materials && c.aliases === snapshot.aliases))
+        ) return c.indexes
         val fresh = Indexes(snapshot)
-        cache = key to fresh
+        indexBuilds++
+        cache = CacheEntry(snapshot.version, snapshot.persons, snapshot.materials, snapshot.aliases, fresh)
         return fresh
     }
 
@@ -50,13 +67,43 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
         indexesFor(snapshot)
     }
 
+    /**
+     * تسخين بلا لقطة بيانات: يحمّل الفئات والقواميس ويشغّل بضع جمل على فهرس محلي فارغ.
+     * لا يلمس [cache] ولا [indexBuilds] أبداً، فلا يمكنه أن يستبدل فهرساً حقيقياً. لا يرمي استثناءً.
+     */
+    fun warmUp() {
+        runCatching {
+            val snap = EngineSnapshot()
+            val idx = Indexes(snap)
+            for (sentence in WARMUP_SENTENCES) {
+                runCatching { understandWith(idx, sentence, snap, ConversationContext(), EngineOptions()) }
+            }
+        }
+    }
+
+    /** لقطة null أو فارغة = [warmUp] فقط؛ وإلا [prewarm] الحقيقي. */
+    fun prewarmSafely(snapshot: EngineSnapshot?) {
+        if (snapshot == null || (snapshot.persons.isEmpty() && snapshot.materials.isEmpty() && snapshot.aliases.isEmpty())) {
+            warmUp()
+        } else {
+            prewarm(snapshot)
+        }
+    }
+
     fun understand(
         input: String,
         snapshot: EngineSnapshot,
         context: ConversationContext = ConversationContext(),
         options: EngineOptions = EngineOptions()
+    ): EngineOutput = understandWith(indexesFor(snapshot), input, snapshot, context, options)
+
+    private fun understandWith(
+        idx: Indexes,
+        input: String,
+        snapshot: EngineSnapshot,
+        context: ConversationContext,
+        options: EngineOptions
     ): EngineOutput {
-        val idx = indexesFor(snapshot)
         val known = idx.known
         var base = tokenize(input)
         if (options.listMode && base.isNotEmpty() && base[0].norm !in Lexicon.COMMAND_VERBS) {
@@ -71,7 +118,9 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
         if (pendChoice?.ambiguity != null && pendChoice.ambiguity.options.isNotEmpty()) {
             val vc = VoiceChoice.parse(cleanedText)
             if (vc is VoiceChoiceResult.Option && vc.index in pendChoice.ambiguity.options.indices) {
-                val r = closeAfterChoice(resolveChoice(pendChoice, pendChoice.ambiguity.options[vc.index], snapshot, context), snapshot)
+                val chosen = resolveChoice(pendChoice, pendChoice.ambiguity.options[vc.index], snapshot, context)
+                // الاقتراح المختار لا تُحسم غموضاته التالية تلقائياً.
+                val r = if (pendChoice.ambiguity.kind == AmbiguityKind.SUGGESTION) chosen else closeAfterChoice(chosen, snapshot)
                 return output(listOf(r), context.copy(pending = null), snapshot, cleanedText)
             }
         }
@@ -94,7 +143,9 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
         if (pend != null && commands.size == 1) {
             val only = commands[0]
             if (only.intent == Intent.CANCEL) return output(commands, context.copy(pending = null), snapshot, cleanedText)
-            if (only.intent == Intent.CONFIRM && pend.ambiguity != null && pend.ambiguity.options.isNotEmpty()) {
+            if (only.intent == Intent.CONFIRM && pend.ambiguity != null && pend.ambiguity.kind != AmbiguityKind.SUGGESTION &&
+                pend.ambiguity.options.isNotEmpty()
+            ) {
                 val resolved = closeAfterChoice(resolveChoice(pend, pend.ambiguity.options[0], snapshot, context), snapshot)
                 return output(listOf(resolved), context.copy(pending = null), snapshot, cleanedText)
             }
@@ -216,6 +267,11 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
                     validate(command.copy(materials = mergeDuplicates(list), ambiguity = null, aliasToLearn = learn ?: command.aliasToLearn), snapshot)
                 } else command
             }
+            AmbiguityKind.SUGGESTION -> {
+                val picked = understand(option.value, snapshot, context.copy(pending = null)).commands.firstOrNull() ?: return command
+                // المبلغ والاسم خُمّنا من جملة غير مفهومة: أي تعديل بيانات يتطلب تأكيداً.
+                picked.copy(fromChoice = true, risky = picked.risky || !picked.isReadOnly)
+            }
             AmbiguityKind.INTENT -> {
                 val forced = runCatching { Intent.valueOf(option.value) }.getOrNull() ?: return command
                 val toks = correctTokens(tokenize(command.rawText), indexesFor(snapshot).known)
@@ -265,7 +321,9 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
         s = s.replace(RX_5_ASSISTANTENGINE, " , ")
         s = s.replace(RX_6_ASSISTANTENGINE, " ")
         s = s.replace(RX_7_ASSISTANTENGINE, " ")
-        return s.split(RX_8_ASSISTANTENGINE).filter { it.isNotEmpty() }.map { Tok(it, ArabicText.canonicalToken(it)) }
+        return QuantityPhrases.apply(
+            s.split(RX_8_ASSISTANTENGINE).filter { it.isNotEmpty() }.map { Tok(it, ArabicText.canonicalToken(it)) }
+        )
     }
 
     private val verbPool: List<String> by lazy { Lexicon.COMMAND_VERBS.filter { it.length >= 4 } }
@@ -871,7 +929,8 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
                 t in Lexicon.UNIT_WORDS -> {
                     val u = Lexicon.UNIT_WORDS.getValue(t)
                     unit = if (frac != null) "$frac $u" else u
-                    if (frac != null) value = 1.0
+                    // رقم صريح قبل الكسر ("ثلاث ربع كيلو") يبقى كما هو؛ 1 فقط إن لم يُذكر رقم.
+                    if (frac != null && value == null) value = 1.0
                     frac = null
                 }
                 t in Lexicon.DUAL_PACK -> {
@@ -1164,11 +1223,7 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
         if (person?.level == MatchLevel.NEW) reasons.add("عميل جديد سيُنشأ")
         val amt = cmd.amount
         if (amt != null && intent in setOf(Intent.ADD_DEBT, Intent.PAY_DEBT, Intent.REDUCE_DEBT, Intent.DELETE_DEBT)) {
-            if (known != null && known.typicalAmount > 0.0 && amt > known.typicalAmount * 5.0) {
-                risky = true; reasons.add("المبلغ أكبر بكثير من المعتاد لهذا الشخص (المعتاد ≈ ${Calculator.format(known.typicalAmount)} $cur)")
-            } else if (amt >= 10_000_000.0) {
-                risky = true; reasons.add("مبلغ كبير جداً")
-            }
+            LargeAmountPolicy.reason(intent, amt, known, false, cur)?.let { risky = true; reasons.add(it) }
             if (known != null && intent != Intent.ADD_DEBT && amt > known.balance + 0.0001) {
                 risky = true; reasons.add("المبلغ أكبر من رصيد ${known.name} (${Calculator.format(known.balance)} $cur)")
             }
@@ -1302,6 +1357,7 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
     private fun continuePending(pend: Command, toks: List<Tok>, snapshot: EngineSnapshot, idx: Indexes, ctx: ConversationContext): Command? {
         val amb = pend.ambiguity
         if (amb != null) {
+            if (amb.kind == AmbiguityKind.SUGGESTION) return null
             val spanTokens = EntityMatcher.tokensOf(toks.joinToString(" ") { it.raw })
             var best: AmbiguityOption? = null
             var bestScore = 0.0
@@ -1371,6 +1427,9 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
 
     companion object {
         const val MIN_SCORE = 3.0
+        private val WARMUP_SENTENCES = listOf(
+            "ضيف سكر وملح للنواقص", "سجل على سامر 20 ألف", "كم على أحمد", "ضيف نص كيلو هيل", "مجموع الديون"
+        )
     }
 }
 

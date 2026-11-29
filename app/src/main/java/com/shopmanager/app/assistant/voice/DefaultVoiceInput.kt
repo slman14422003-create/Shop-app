@@ -75,14 +75,15 @@ internal class DefaultVoiceInput private constructor(private val app: Applicatio
 
                 override fun onPartial(text: String) {
                     if (id != session.get()) return
-                    val lv = (_uiState.value as? VoiceUiState.Listening)?.level ?: 0f
-                    _uiState.value = VoiceUiState.Listening(text, lv)
+                    val cur = _uiState.value as? VoiceUiState.Listening
+                    _uiState.value = VoiceUiState.Listening(text, cur?.level ?: 0f, cur?.peak ?: 0f)
                 }
 
-                override fun onLevel(level: Float) {
+                override fun onLevel(level: Float, peak: Float) {
                     if (id != session.get()) return
-                    val p = (_uiState.value as? VoiceUiState.Listening)?.partial ?: return
-                    _uiState.value = VoiceUiState.Listening(p, level)
+                    val cur = _uiState.value as? VoiceUiState.Listening ?: return
+                    if (cur.level == level && cur.peak == peak) return
+                    _uiState.value = VoiceUiState.Listening(cur.partial, level, peak)
                 }
 
                 override fun onProcessing() {

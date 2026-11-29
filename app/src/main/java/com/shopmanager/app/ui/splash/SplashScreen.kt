@@ -54,7 +54,7 @@ private const val SPLASH_ANIM_MS = 900
 fun AppSplashScreen(modifier: Modifier = Modifier, motion: LogoMotion = LogoMotion.ONCE) {
     val progress = remember { Animatable(0f) }
     val reduce = MotionSpecs.reduceMotion()
-    val scale = MotionSpecs.durationScale()
+    val splashMs = MotionSpecs.alignMs(SPLASH_ANIM_MS)
     LaunchedEffect(reduce, motion) {
         if (reduce || motion == LogoMotion.NONE) {
             progress.snapTo(1f)
@@ -62,7 +62,7 @@ fun AppSplashScreen(modifier: Modifier = Modifier, motion: LogoMotion = LogoMoti
             progress.animateTo(
                 1f,
                 animationSpec = tween(
-                    durationMillis = (SPLASH_ANIM_MS * scale).toInt(),
+                    durationMillis = splashMs,
                     easing = MotionSpecs.emphasizedEasing
                 )
             )

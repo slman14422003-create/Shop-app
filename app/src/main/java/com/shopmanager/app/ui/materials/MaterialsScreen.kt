@@ -19,8 +19,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import com.shopmanager.app.ui.common.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
@@ -44,7 +44,7 @@ import com.shopmanager.app.ui.common.AppScreenPadding
 import androidx.compose.material3.TextButton
 import com.shopmanager.app.data.performance.MotionSpecs
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, kotlinx.coroutines.FlowPreview::class)
 @Composable
 fun MaterialsScreen(
     viewModel: MaterialsViewModel = viewModel(),
@@ -142,48 +142,47 @@ fun MaterialsScreen(
         lookup
     }
 
-    // MOVED UP from PricesList: this in-progress price-edits buffer used to
-    // live entirely inside PricesList, private to that tab, since only its
-    // own full-width save button ever read it. Now that saving is
-    // triggered externally (from the floating pill's merged button — see
-    // `savePricesRequested` above), this screen needs to reach the same
-    // buffer to actually perform the save, so it's hoisted here and passed
-    // down to PricesList instead of PricesList creating its own.
-    val editedPrices = remember(catalog) { mutableStateMapOf<String, String>() }
-    // PERF FIX (تقطيع أثناء كتابة السعر): كان العدّ يتم هنا مباشرة داخل جسم الشاشة،
-    // فكل حرف يُكتب بأي حقل سعر (كتابة في editedPrices) كان يعيد تركيب الشاشة كلها
-    // (الهيدر + التبويبات + القائمة). الآن القراءة داخل snapshotFlow فقط، فلا يُعاد
-    // تركيب الشاشة إلا إذا تغيّر الرقم فعلاً، ويُبلَّغ به مرة واحدة عند كل تغيّر.
+    val draft = rememberPricesDraft()
+    val priceHistory = rememberLocalPriceHistory()
+    val validNames = remember(catalog, state.materials) {
+        HashSet<String>().apply {
+            catalog.forEach { add(it.name.trim()) }
+            state.materials.forEach { add(it.name.trim()) }
+        }
+    }
     val latestPrices by rememberUpdatedState(state.prices)
+    val latestValid by rememberUpdatedState(validNames)
     val latestOnChangedCount by rememberUpdatedState(onPricesChangedCountChanged)
     var changedPricesCount by remember { mutableStateOf(0) }
     val savePricesNow: () -> Unit = {
-        val toSave = editedPrices.mapNotNull { (name, value) -> value.toPriceOrNull()?.let { name to it } }.toMap()
+        val toSave = draft.changed(latestPrices, latestValid)
         if (toSave.isNotEmpty()) {
+            priceHistory.record(toSave, latestPrices)
             viewModel.setPrices(toSave)
-            editedPrices.clear()
+            draft.clear(toSave.keys)
         }
     }
-    LaunchedEffect(editedPrices) {
-        snapshotFlow {
-            editedPrices.count { (name, value) ->
-                val parsed = value.toPriceOrNull()
-                parsed != null && parsed != latestPrices[name]
-            }
-        }
+    LaunchedEffect(draft) {
+        snapshotFlow { draft.changed(latestPrices, latestValid).size }
             .distinctUntilChanged()
-            .flowOn(com.shopmanager.app.ui.common.AppCompute.dispatcher)
             .collect {
                 changedPricesCount = it
                 latestOnChangedCount(it)
             }
     }
+    LaunchedEffect(draft) {
+        snapshotFlow { draft.encode() }
+            .distinctUntilChanged()
+            .debounce(400)
+            .collect { draft.persist(it) }
+    }
+    DisposableEffect(draft) {
+        onDispose { draft.persist(draft.encode()) }
+    }
     LaunchedEffect(tab) { onPricesTabActiveChanged(tab == 1) }
     LaunchedEffect(savePricesRequested) {
         if (savePricesRequested) {
-            val toSave = editedPrices.mapNotNull { (name, value) -> value.toPriceOrNull()?.let { name to it } }.toMap()
-            viewModel.setPrices(toSave)
-            editedPrices.clear()
+            savePricesNow()
             onSavePricesRequestHandled()
         }
     }
@@ -289,7 +288,8 @@ fun MaterialsScreen(
                     catalogItems = catalog,
                     materials = state.materials,
                     prices = state.prices,
-                    edited = editedPrices,
+                    draft = draft,
+                    history = priceHistory.all,
                     search = search,
                     profitPercents = profitPercents,
                     onSetProfit = viewModel::setProfitPercent

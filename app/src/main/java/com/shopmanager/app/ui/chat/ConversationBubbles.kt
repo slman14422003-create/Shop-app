@@ -316,12 +316,12 @@ internal fun MessageBubble(
                             if (abs(dragPx) >= triggerPx) replyNow.value()
                             crossed = false
                             val from = dragPx
-                            scope.launch { animate(from, 0f, animationSpec = tween(com.shopmanager.app.data.performance.MotionSpecs.baseMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing)) { v, _ -> dragPx = v } }
+                            scope.launch { animate(from, 0f, animationSpec = tween(com.shopmanager.app.data.performance.MotionSpecs.normalMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing)) { v, _ -> dragPx = v } }
                         },
                         onDragCancel = {
                             crossed = false
                             val from = dragPx
-                            scope.launch { animate(from, 0f, animationSpec = tween(com.shopmanager.app.data.performance.MotionSpecs.baseMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing)) { v, _ -> dragPx = v } }
+                            scope.launch { animate(from, 0f, animationSpec = tween(com.shopmanager.app.data.performance.MotionSpecs.normalMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing)) { v, _ -> dragPx = v } }
                         },
                         onHorizontalDrag = { change, delta ->
                             change.consume()

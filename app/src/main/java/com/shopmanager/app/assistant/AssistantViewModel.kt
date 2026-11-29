@@ -1,11 +1,16 @@
 package com.shopmanager.app.assistant
 
+import com.shopmanager.app.assistant.engine.SnapshotVersion
+import com.shopmanager.app.assistant.engine.SuggestionFallback
 import kotlinx.coroutines.CancellationException
 import android.util.Log
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.shopmanager.app.assistant.engine.AliasLearn
 import com.shopmanager.app.assistant.engine.AmbiguityKind
+import com.shopmanager.app.assistant.engine.CorrectionLearner
+import com.shopmanager.app.assistant.engine.LargeAmountPolicy
 import com.shopmanager.app.assistant.engine.AmbiguityOption
 import com.shopmanager.app.assistant.engine.EngineOptions
 import com.shopmanager.app.assistant.engine.HabitBook
@@ -62,7 +67,7 @@ sealed interface AssistantNav {
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
 
     private val store = AssistantStore(application)
-    private val engine = AssistantEngine()
+    private val engine = SharedAssistantEngine.engine
     private val actions = AssistantActions(application)
     private val currencyRepo = SettingsRepository(application)
 
@@ -128,8 +133,13 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val _quick = MutableStateFlow<List<AssistantChip>>(emptyList())
     val quickButtons: StateFlow<List<AssistantChip>> = _quick.asStateFlow()
 
-    private var dataVersion = 1L
+    private val snapshotVersion = SnapshotVersion()
+    private var namesKey: List<Any> = emptyList()
     private var lastWasVoice = false
+
+    /** الأمر الذي ضغط المستخدم "تعديل" عليه: الطلب التالي يُقارَن به لتعلّم الأسماء من التصحيح (مرة واحدة). */
+    private var editOrigin: Command? = null
+    private var materialsVm: MaterialsViewModel? = null
     private var undoBarJob: Job? = null
     private var warmed = false
     private val recentOps = ArrayList<RecentOp>()
@@ -172,6 +182,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun bind(debtsVm: DebtsViewModel, materialsVm: MaterialsViewModel) {
         if (bound) return
         bound = true
+        this.materialsVm = materialsVm
         actions.catalogProvider = { materialsVm.catalog.value }
         viewModelScope.launch {
             combine(
@@ -180,13 +191,20 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 AssistantData(d.persons, d.debts, m.materials, m.prices, catalog, currencyRepo.currencySymbol)
             }.collect {
                 _data.value = it
-                dataVersion += 1
+                // يُحسب مرة لكل تحديث بيانات، لا مع كل أمر.
+                val key: List<Any> = listOf(
+                    it.persons.map { p -> p.id to p.name },
+                    it.materials.map { m -> m.name },
+                    it.prices.keys.toList(),
+                    it.catalog.map { c -> c.name }
+                )
+                if (key != namesKey) namesKey = key
                 refreshHabitViews()
                 if (!warmed) {
                     warmed = true
                     viewModelScope.launch(Dispatchers.Default) {
                         val snap = buildSnapshot()
-                        engine.prewarm(snap)
+                        engine.prewarmSafely(snap)
                         voice.preload(Vocabulary.build(snap))
                     }
                 }
@@ -235,6 +253,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         _quick.value = _pinned.value.map { AssistantChip(it, it, true) } + ordered
+        materialsVm?.updateHabitAlerts(_recurring.value)
     }
 
     private fun displayName(key: String): String {
@@ -269,7 +288,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         d.catalog.forEach { add(it.name, false) }
         val now = System.currentTimeMillis()
         val recent = synchronized(recentOps) { recentOps.filter { now - it.at < 24 * 3_600_000L }.toList() }
-        return habits.enrich(EngineSnapshot(persons, mats, _aliases.value, d.currency, now, version = dataVersion + _aliases.value.size, recentOps = recent))
+        return habits.enrich(EngineSnapshot(persons, mats, _aliases.value, d.currency, now, version = snapshotVersion.update(namesKey to _aliases.value), recentOps = recent))
     }
 
     // ------------------------------------------------------------------ المحادثة
@@ -300,6 +319,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun send(textIn: String, fromVoice: Boolean = false, listMode: Boolean = false) {
         val text = textIn.trim()
         if (text.isEmpty() || _thinking.value) return
+        val origin = editOrigin
+        editOrigin = null
         lastWasVoice = fromVoice
         if (!listMode && handleCardWord(text)) return
         _draft.value = ""
@@ -312,13 +333,63 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 val ctxIn = engineCtx
                 val out = withContext(Dispatchers.Default) { engine.understand(text, snapshot, ctxIn, EngineOptions(listMode = listMode)) }
                 engineCtx = out.context
-                handle(out.commands)
+                handle(if (origin == null) out.commands else withCorrectionLearning(origin, out.commands, snapshot))
             } catch (e: Exception) {
                 reply("صار خطأ بسيط وأنا بحاول أفهم الطلب. جرّب مرة ثانية.", RobotMood.CONFUSED)
             } finally {
                 _thinking.value = false
             }
         }
+    }
+
+    /** مبلغ مالي منطوق: عتبات الصوت أضيق (LargeAmountPolicy)، فيُطلب تأكيد مع سبب ظاهر في البطاقة. */
+    private fun guardVoiceAmount(c: Command): Command {
+        val amount = c.amount ?: return c
+        if (!lastWasVoice || !c.isReady || !LargeAmountPolicy.isFinancial(c.intent)) return c
+        val known = c.person?.id?.let { id -> buildSnapshot().persons.firstOrNull { it.id == id } }
+        val reason = LargeAmountPolicy.reason(c.intent, amount, known, true, _data.value.currency) ?: return c
+        if (reason in c.confirmReasons) return c
+        return c.copy(risky = true, confirmReasons = c.confirmReasons + reason)
+    }
+
+    /** يحفظ الأسماء البديلة المعلَّقة في الأمر (بعد نجاح التنفيذ فقط) ويرجع الجديد منها. */
+    private fun commitLearning(c: Command): List<AliasLearn> {
+        val learned = ArrayList<AliasLearn>()
+        for (a in c.allAliasesToLearn) {
+            val k = ArabicText.normalize(a.alias.trim())
+            val v = ArabicText.normalize(a.canonical.trim())
+            if (k.isEmpty() || v.isEmpty()) continue
+            val stored = store.loadAliases().any { ArabicText.normalize(it.key.trim()) == k && ArabicText.normalize(it.value.trim()) == v }
+            if (stored) continue
+            learnAlias(a.alias, a.canonical)
+            learned.add(a)
+        }
+        return learned
+    }
+
+    /** زر "تراجع عن التعلّم" في بطاقة النتيجة. */
+    fun undoLearning(messageId: Long) {
+        val msg = _messages.value.firstOrNull { it.id == messageId } ?: return
+        val card = msg.card as? AssistantCard.Result ?: return
+        if (card.learned.isEmpty()) return
+        val stored = store.loadAliases()
+        for (l in card.learned) {
+            val k = ArabicText.normalize(l.alias.trim())
+            val v = ArabicText.normalize(l.canonical.trim())
+            stored.entries.firstOrNull { ArabicText.normalize(it.key.trim()) == k && ArabicText.normalize(it.value.trim()) == v }
+                ?.let { store.removeAlias(it.key) }
+        }
+        _aliases.value = store.loadAliases()
+        replaceMessage(messageId) { it.copy(card = card.copy(learned = emptyList())) }
+    }
+
+    /** يضيف ما تعلّمه [CorrectionLearner] إلى أول أمر جاهز من نفس نوع الأمر المعدَّل. */
+    private fun withCorrectionLearning(origin: Command, commands: List<Command>, snapshot: EngineSnapshot): List<Command> {
+        val idx = commands.indexOfFirst { it.isReady && it.intent == origin.intent }
+        if (idx < 0) return commands
+        val learned = CorrectionLearner.learn(origin, commands[idx], snapshot)
+        if (learned.isEmpty()) return commands
+        return commands.toMutableList().also { it[idx] = it[idx].copy(aliasesToLearn = it[idx].aliasesToLearn + learned) }
     }
 
     private fun reply(text: String, mood: RobotMood, card: AssistantCard? = null, chips: List<AssistantChip> = emptyList()): Long {
@@ -338,10 +409,12 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         for (c in commands) process(c)
     }
 
-    private suspend fun process(c: Command) {
+    private suspend fun process(c0: Command) {
+        val c = guardVoiceAmount(c0)
         val line = understoodLine(c)
         // غموض: بطاقة توضيح بأزرار
         c.ambiguity?.let { amb0 ->
+            if (amb0.kind == AmbiguityKind.SUGGESTION) noteUnheard(c.rawText)
             val amb = if (amb0.kind == AmbiguityKind.FUZZY_MATERIAL || amb0.kind == AmbiguityKind.MATERIAL) {
                 amb0.copy(options = amb0.options.sortedByDescending { habits.usage[ArabicText.normalize(it.label.trim())] ?: 0 })
             } else amb0
@@ -366,7 +439,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             }
             Intent.UNDO -> { undoLast(); return }
             Intent.REPEAT -> { reply("ما في شي أكرره بعد.", RobotMood.CONFUSED); return }
-            Intent.OPEN -> { openFor(c); reply(line, RobotMood.SUCCESS, chips = chipsFor(c)); return }
+            Intent.OPEN -> { openFor(c); commitLearning(c); reply(line, RobotMood.SUCCESS, chips = chipsFor(c)); return }
             Intent.RUN_MISSING_FINDER -> { _nav.tryEmit(AssistantNav.OpenFinder); reply(line, RobotMood.SUCCESS); return }
             else -> {}
         }
@@ -375,6 +448,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             val card = AssistantQueries.answer(c, _data.value, System.currentTimeMillis())
             if (card == null) { reply(UNKNOWN_REPLY, RobotMood.CONFUSED); return }
             setLast(card.title)
+            commitLearning(c)
             reply(line, RobotMood.SUCCESS, card, chipsFor(c))
             return
         }
@@ -415,6 +489,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun edit(messageId: Long) {
         val card = _messages.value.firstOrNull { it.id == messageId }?.card as? AssistantCard.Confirm ?: return
         _draft.value = card.command.rawText
+        editOrigin = card.command
         cancel(messageId)
     }
 
@@ -439,7 +514,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             setMood(RobotMood.CONFUSED, 3000L)
             return
         }
-        c.aliasToLearn?.let { learnAlias(it.alias, it.canonical) }
+        val learned = if (outcome.success) commitLearning(c) else emptyList()
         var undoId: Long? = null
         outcome.undo?.let { block ->
             val id = nextId()
@@ -454,7 +529,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             lastExecuted = c.intent to System.currentTimeMillis()
             undoId?.let { showUndoBar(outcome.title + ": " + outcome.details, it) }
         }
-        val card = AssistantCard.Result(outcome.title, outcome.details, undoId, outcome.success, if (outcome.success && c.intent == Intent.ADD_SHORTAGE) c else null)
+        val card = AssistantCard.Result(outcome.title, outcome.details, undoId, outcome.success, if (outcome.success && c.intent == Intent.ADD_SHORTAGE) c else null, learned)
         val chips = chipsFor(c)
         if (messageId != null) {
             replaceMessage(messageId) { it.copy(card = card, chips = chips, time = System.currentTimeMillis()) }
@@ -669,7 +744,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private fun editedCommand(c: Command, index: Int, name: String?, quantity: Double?, unit: String?): Command? {
         if (index !in c.materials.indices) return null
         var target = c.materials[index]
+        val oldName = ArabicText.normalize(target.name)
+        var renamed = false
         if (name != null && ArabicText.normalize(name.trim()) != ArabicText.normalize(target.name)) {
+            renamed = true
             val found = displayNameOrNull(name) ?: run { setLast("الاسم لازم يكون من المواد الموجودة"); return null }
             target = target.copy(name = found, rawSpan = found, score = 1.0, level = MatchLevel.EXACT, candidates = emptyList(), fromHabit = false)
         }
@@ -677,7 +755,13 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         if (unit != null) target = target.copy(unit = unit.ifBlank { null }, fromHabit = false)
         val list = c.materials.toMutableList()
         list[index] = target
-        return c.copy(materials = list)
+        val edited = c.copy(materials = list)
+        if (!renamed) return edited
+        // سطر تغيّر اسمه: لا نتعلّم اسماً بديلاً للاسم القديم.
+        return edited.copy(
+            aliasToLearn = edited.aliasToLearn?.takeUnless { ArabicText.normalize(it.canonical.trim()) == oldName },
+            aliasesToLearn = edited.aliasesToLearn.filterNot { ArabicText.normalize(it.canonical.trim()) == oldName }
+        )
     }
 
     private fun displayNameOrNull(name: String): String? {
@@ -749,14 +833,14 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 val resolved = withContext(Dispatchers.Default) {
                     engine.resolveChoice(card.command, option, buildSnapshot(), engineCtx)
                 }
-                engineCtx = engineCtx.copy(pending = if (resolved.isReady) null else resolved)
-                resolved.aliasToLearn?.let { learnAlias(it.alias, it.canonical) }
+                var finalCmd = resolved
                 val raw = card.command.person?.takeIf { it.level != MatchLevel.EXACT }?.rawSpan ?: card.command.materials.firstOrNull { it.level != MatchLevel.EXACT }?.rawSpan
                 if (raw != null) habits.recordChoice(raw, option.label).let { r ->
                     habits = r.book
-                    r.alias?.let { a -> learnAlias(a.alias, a.canonical) }
+                    r.alias?.let { a -> finalCmd = finalCmd.copy(aliasesToLearn = finalCmd.aliasesToLearn + a) }
                 }
-                process(resolved)
+                engineCtx = engineCtx.copy(pending = if (finalCmd.isReady) null else finalCmd)
+                process(finalCmd)
             } finally { _thinking.value = false }
         }
     }

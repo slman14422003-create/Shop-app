@@ -1,5 +1,6 @@
 package com.shopmanager.app.assistant
 
+import com.shopmanager.app.assistant.engine.AliasLearn
 import com.shopmanager.app.assistant.engine.AmbiguityOption
 import com.shopmanager.app.assistant.engine.Command
 
@@ -27,7 +28,9 @@ sealed interface AssistantCard {
         val details: String,
         val undoId: Long?,
         val success: Boolean = true,
-        val command: Command? = null
+        val command: Command? = null,
+        /** أسماء بديلة تعلّمها المساعد من هذه العملية (للعرض وزر "تراجع عن التعلّم"؛ لا تُحفظ مع المحادثة). */
+        val learned: List<AliasLearn> = emptyList()
     ) : AssistantCard
 
     /** بطاقة جواب (سعر، رصيد، قائمة...). */

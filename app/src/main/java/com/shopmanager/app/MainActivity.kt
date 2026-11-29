@@ -144,11 +144,14 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        boostFrameRate()
         systemMotionLimit = com.shopmanager.app.data.performance.SystemMotion.read(this)
         applySecureFlag()
     }
 
     override fun onStop() {
+        frameRateHandler.removeCallbacks(frameRateIdle)
+        frameRateActive = false
         com.shopmanager.app.data.learning.LearningHub.flush()
         if (!isFinishing && lockSettings.hasPin && lockSettings.autoLockOnLeave) {
             lockedByLeave = true
@@ -190,6 +193,7 @@ class MainActivity : FragmentActivity() {
         com.shopmanager.app.data.chat.ChatImageCodec.configure(applicationContext)
 
         val splashStartTime = System.currentTimeMillis()
+        com.shopmanager.app.assistant.SharedAssistantEngine.warmUpAsync()
 
         // Cold start via a notification tap (app wasn't running): the
         // Activity's very first Intent already carries the extras
@@ -323,9 +327,15 @@ class MainActivity : FragmentActivity() {
             // Settings via onPerformancePreferenceChanged below — same
             // pattern as themeMode/onThemeChanged just above.
             var performancePreference by remember { mutableStateOf(settings.performanceMode) }
-            val performanceTier by remember {
+            val resolvedTier by remember {
                 derivedStateOf { resolvePerformanceTier(detectedTier, performancePreference, systemMotionLimit, thermalStatus, memoryLow) }
             }
+            // Hysteresis (تلقائي فقط): النزول فوري، والصعود بعد دقيقتين من آخر نزول — فلا تومض التأثيرات
+            // حين تتذبذب الحرارة/الذاكرة قرب العتبة. الاختيار اليدوي يُطبَّق فوراً.
+            val performanceTier = com.shopmanager.app.data.performance.rememberHysteresisTier(
+                target = resolvedTier,
+                enabled = performancePreference == PerformanceMode.AUTO
+            )
             // الأداء القوي → ~90Hz، الاقتصادي → 60Hz؛ يُعاد التطبيق فور تغيّر الوضع من الإعدادات.
             LaunchedEffect(performanceTier) {
                 com.shopmanager.app.data.performance.PerformanceRuntime.tier = performanceTier
@@ -763,9 +773,51 @@ class MainActivity : FragmentActivity() {
      */
     @Suppress("DEPRECATION")
     private fun applyRefreshRate(tier: PerformanceTier) {
-        RefreshRatePolicy.apply(window, windowManager.defaultDisplay, tier)
-        RefreshRatePolicy.applyFrameRateHint(window, tier)
+        frameRateTier = tier
+        pushRefreshRate()
         refreshHz = currentDisplayHz()
+    }
+
+    // معدل التحديث الديناميكي: HIGH أثناء اللمس/التمرير/الحركة، وNORMAL عند السكون.
+    private val frameRateHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var frameRateTier = PerformanceTier.HIGH
+    private var frameRateActive = false
+    private val frameRateIdle = Runnable { setFrameRateActive(false) }
+
+    @Suppress("DEPRECATION")
+    private fun pushRefreshRate() {
+        RefreshRatePolicy.apply(window, windowManager.defaultDisplay, frameRateTier, frameRateActive)
+    }
+
+    private fun setFrameRateActive(active: Boolean) {
+        if (frameRateActive == active) return
+        frameRateActive = active
+        pushRefreshRate()
+    }
+
+    /** يرفع المعدل الآن ويعيده للسكون بعد [FRAME_RATE_HOLD_MS] (يغطي الـ fling وانتقال الصفحات). */
+    private fun boostFrameRate() {
+        frameRateHandler.removeCallbacks(frameRateIdle)
+        setFrameRateActive(true)
+        frameRateHandler.postDelayed(frameRateIdle, FRAME_RATE_HOLD_MS)
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                frameRateHandler.removeCallbacks(frameRateIdle)
+                setFrameRateActive(true)
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                frameRateHandler.removeCallbacks(frameRateIdle)
+                frameRateHandler.postDelayed(frameRateIdle, FRAME_RATE_HOLD_MS)
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private companion object {
+        const val FRAME_RATE_HOLD_MS = 900L
     }
 
 }

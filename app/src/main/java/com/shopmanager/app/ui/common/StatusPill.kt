@@ -181,14 +181,6 @@ object Flash {
     }
 }
 
-private class Overshoot(private val tension: Float) : Easing {
-    override fun transform(fraction: Float): Float {
-        val t = fraction - 1f
-        return t * t * ((tension + 1f) * t + tension) + 1f
-    }
-}
-
-private val Decelerate = Easing { 1f - (1f - it) * (1f - it) }
 
 @Composable
 fun FlashHost(modifier: Modifier = Modifier) {
@@ -230,13 +222,13 @@ private fun PillSession(msg: FlashMessage, reduce: Boolean) {
             }
             delay(ms)
             if (reduce) { Flash.finish(msg.id); return }
-            exit.animateTo(1f, tween(220))
+            exit.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.normalMs))
             Flash.finish(msg.id)
         }
         if (first) {
             first = false
             haptic(view, msg.kind, msg.mini)
-            if (!reduce) appear.animateTo(1f, tween(380, easing = Overshoot(1.7f)))
+            if (!reduce) appear.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing))
             hold()
         } else {
             // تحوّل داخل نفس الكبسولة
@@ -246,16 +238,16 @@ private fun PillSession(msg: FlashMessage, reduce: Boolean) {
             if (reduce) { shownText = msg.text; hold(); return@LaunchedEffect }
             coroutineScope {
                 launch {
-                    pop.animateTo(1.08f, tween(140))
-                    pop.animateTo(1f, tween(260, easing = Overshoot(3f)))
+                    pop.animateTo(1.08f, tween(com.shopmanager.app.data.performance.MotionSpecs.fastMs))
+                    pop.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.normalMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing))
                 }
                 launch {
-                    launch { textAlpha.animateTo(0f, tween(110)) }
-                    textShift.animateTo(1f, tween(110))      // يخرج لأسفل
+                    launch { textAlpha.animateTo(0f, tween(com.shopmanager.app.data.performance.MotionSpecs.fastMs)) }
+                    textShift.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.fastMs))      // يخرج لأسفل
                     shownText = msg.text
                     textShift.snapTo(-1f)                      // يدخل من فوق
-                    launch { textAlpha.animateTo(1f, tween(240)) }
-                    textShift.animateTo(0f, tween(240))
+                    launch { textAlpha.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.normalMs)) }
+                    textShift.animateTo(0f, tween(com.shopmanager.app.data.performance.MotionSpecs.normalMs))
                 }
             }
             hold()
@@ -347,13 +339,13 @@ fun StatusIcon(
     LaunchedEffect(kind, restartKey, animate) {
         if (kind == FlashKind.BUSY) {
             if (!animate) return@LaunchedEffect
-            while (true) { rot.animateTo(rot.value + 360f, tween(850, easing = LinearEasing)) }
+            while (true) { rot.animateTo(rot.value + 360f, tween(com.shopmanager.app.data.performance.MotionSpecs.spinnerMs, easing = LinearEasing)) }
         } else if (animate) {
             if (startDelayMs > 0) delay(startDelayMs.toLong())
             coroutineScope {
-                launch { draw.animateTo(1f, tween(650, easing = Decelerate)) }
-                launch { iconScale.animateTo(1f, tween(520, easing = Overshoot(3f))) }
-                if (kind == FlashKind.ERR && shake) launch { shakeP.animateTo(1f, tween(420, easing = LinearEasing)) }
+                launch { draw.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing)) }
+                launch { iconScale.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing)) }
+                if (kind == FlashKind.ERR && shake) launch { shakeP.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = LinearEasing)) }
             }
         }
     }

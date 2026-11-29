@@ -72,13 +72,7 @@
         </intent>
     </queries>
 
-    <!--
-      enableOnBackInvokedCallback="false" (تحت): نظام الـpredictive-back الخاص
-      بالنظام مُطفأ عمداً. لو كان مفعّلاً لعرض أندرويد معاينته الافتراضية فوق
-      أي سحبة من الحافة بدل حركة الرجوع المنسّقة في MainActivity
-      (`popEnterTransition`/`popExitTransition` = عكس حركة الدخول تماماً)،
-      فيصير الرجوع (سحبة أو زر) دائماً بحركة واحدة ثابتة.
-    -->
+    <!-- Predictive back: NavHost popEnter/popExit transitions follow the back gesture. -->
     <application
         android:name=".ShopManagerApplication"
         android:allowBackup="true"
@@ -91,7 +85,7 @@
         android:theme="@style/Theme.ShopManager"
         android:networkSecurityConfig="@xml/network_security_config"
         android:usesCleartextTraffic="false"
-        android:enableOnBackInvokedCallback="false">
+        android:enableOnBackInvokedCallback="true">
 
         <!--
           FEATURE ADDED (privacy — ties directly into "سياسة الخصوصية": "لا

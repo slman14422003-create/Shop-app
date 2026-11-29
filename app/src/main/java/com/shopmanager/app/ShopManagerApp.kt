@@ -70,10 +70,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import com.shopmanager.app.data.notifications.NotificationAction
 import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.performance.PerformanceMode
 import com.shopmanager.app.data.performance.PerformanceTier
+import com.shopmanager.app.data.performance.allowsRichMotion
 import com.shopmanager.app.data.security.AdminPasswordRepository
 import com.shopmanager.app.data.security.PinAttemptThrottle
 import com.shopmanager.app.data.settings.SettingsRepository
@@ -242,7 +246,11 @@ internal fun ShopManagerApp(
     // tab switch and a screen push now feel like the same design language
     // instead of two different ones stitched together.
     val isLowTierForPager = LocalPerformanceTier.current == PerformanceTier.LOW
-    val richPagerTransition = LocalPerformanceTier.current == PerformanceTier.HIGH
+    // alpha + scale معاً للصفحة كاملة مكلف: نحتفظ به لـ HIGH على شاشة 90Hz فصاعداً فقط؛
+    // على 60Hz (وفي MEDIUM) تلاشٍ بسيط بلا طبقة خارج الشاشة.
+    val richPagerTransition = LocalPerformanceTier.current == PerformanceTier.HIGH &&
+        com.shopmanager.app.data.performance.LocalRefreshRateHz.current >= 80f
+    val fadePagerTransition = LocalPerformanceTier.current.allowsRichMotion && !richPagerTransition
     val pagerTabAnimationSpec: FiniteAnimationSpec<Float> =
         tween(MotionSpecs.pagerMillis().coerceAtLeast(150), easing = MotionSpecs.navEasing)
 
@@ -402,23 +410,33 @@ internal fun ShopManagerApp(
     LaunchedEffect(pagerState.currentPage) { barScroll.hidden = false }
     val dashNavInsets = WindowInsets.navigationBars
     val dashBarHide = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (barScroll.hidden && LocalPerformanceTier.current == PerformanceTier.HIGH) 1f else 0f,
-        animationSpec = MotionSpecs.contentTween(),
+        targetValue = if (barScroll.hidden) 1f else 0f,
+        animationSpec = if (MotionSpecs.reduceMotion()) androidx.compose.animation.core.snap() else MotionSpecs.contentTween(),
         label = "dashInputShift"
     )
     val barContext = LocalContext.current
     val barOverdueDays = remember { SettingsRepository(barContext).overdueDays }
-    val barDebtsUi by debtsViewModel.uiState.collectAsStateWithLifecycle()
-    val barPersons = barDebtsUi.persons
-    val barDebts = barDebtsUi.debts
-    val overdueCount by com.shopmanager.app.ui.common.rememberComputed(barPersons, barDebts, barOverdueDays) {
-        com.shopmanager.app.ui.debts.classifyPersons(barPersons, barDebts, barOverdueDays, System.currentTimeMillis())
-            .values.count { it.bucket == com.shopmanager.app.ui.debts.DebtBucket.OVERDUE }
+    // PERF: كان الجذر يجمع uiState الديون كاملاً (والدردشة كاملة) لحساب رقمين فقط، فتُعاد تركيب
+    // الشاشة الجذرية وكل ما تحتها عند أي تغيير بأي دين أو رسالة. الآن يُحسب الرقم خارج الخيط الرئيسي
+    // داخل تدفق صغير و distinctUntilChanged، فلا يتغير شيء في الجذر إلا إذا تغيّر الرقم نفسه.
+    val overdueCountFlow = remember(debtsViewModel, barOverdueDays) {
+        debtsViewModel.uiState
+            .map { s ->
+                com.shopmanager.app.ui.debts.classifyPersons(s.persons, s.debts, barOverdueDays, System.currentTimeMillis())
+                    .values.count { it.bucket == com.shopmanager.app.ui.debts.DebtBucket.OVERDUE }
+            }
+            .distinctUntilChanged()
+            .flowOn(com.shopmanager.app.ui.common.AppCompute.dispatcher)
     }
-    val barChatState by chatSessionViewModel.chatList.collectAsStateWithLifecycle()
-    val unreadCount = barChatState.chats.sumOf { it.unread }
+    val overdueCount by overdueCountFlow.collectAsStateWithLifecycle(initialValue = 0)
+    val unreadCountFlow = remember(chatSessionViewModel) {
+        chatSessionViewModel.chatList
+            .map { st -> st.chats.sumOf { it.unread } }
+            .distinctUntilChanged()
+    }
+    val unreadCount by unreadCountFlow.collectAsStateWithLifecycle(initialValue = 0)
     val barBadges = remember(overdueCount, unreadCount) {
-        mapOf(PAGE_DEBTS to (overdueCount ?: 0), PAGE_NOTES to unreadCount)
+        mapOf(PAGE_DEBTS to overdueCount, PAGE_NOTES to unreadCount)
     }
     val barQuickAction: QuickAction? = when (pagerState.currentPage) {
         PAGE_DEBTS -> QuickAction(androidx.compose.material.icons.Icons.Filled.Add, "دين جديد") {
@@ -484,6 +502,7 @@ internal fun ShopManagerApp(
         // integrated motion system instead of a one-off for this screen.
         val pushScaleSpec: FiniteAnimationSpec<Float> = tween(pushMs, easing = MotionSpecs.claudeEasing)
         val popScaleSpec: FiniteAnimationSpec<Float> = tween(popMs, easing = MotionSpecs.claudeEasing)
+        val reduceNav = MotionSpecs.reduceMotion()
         CompositionLocalProvider(
             LocalFloatingBottomNavHeight provides if (pillVisible) floatingNavHeight else 0.dp,
             LocalTabScrollToTop provides tabScrollTop,
@@ -523,12 +542,14 @@ internal fun ShopManagerApp(
             //  - HIGH: انزلاق + تصغير الشاشة المغطّاة إلى 94% (أغنى عمق بصري).
             enterTransition = {
                 when {
+                    reduceNav -> EnterTransition.None
                     isLowTier -> fadeIn(navFadeSpec)
                     else -> slideInHorizontally(pushSlideSpec) { fullWidth -> dirSign * fullWidth }
                 }
             },
             exitTransition = {
                 when {
+                    reduceNav -> ExitTransition.None
                     // LOW: طبقة واحدة فقط تتحرك (الشاشة الجديدة تتلاشى فوق القديمة الثابتة)،
                     // بدل تلاشٍ متقاطع لشاشتين كاملتين = نصف عمل المعالج الرسومي على 40Hz.
                     isLowTier -> ExitTransition.None
@@ -538,6 +559,7 @@ internal fun ShopManagerApp(
             },
             popEnterTransition = {
                 when {
+                    reduceNav -> EnterTransition.None
                     isLowTier -> EnterTransition.None
                     else -> slideInHorizontally(popSlideSpec) { fullWidth -> -dirSign * fullWidth * 3 / 10 } +
                         scaleIn(popScaleSpec, initialScale = 0.94f)
@@ -545,6 +567,7 @@ internal fun ShopManagerApp(
             },
             popExitTransition = {
                 when {
+                    reduceNav -> ExitTransition.None
                     isLowTier -> fadeOut(popFadeSpec)
                     else -> slideOutHorizontally(popSlideSpec) { fullWidth -> dirSign * fullWidth }
                 }
@@ -608,6 +631,10 @@ internal fun ShopManagerApp(
                                         val sc = 1f - 0.06f * off
                                         scaleX = sc
                                         scaleY = sc
+                                    } else if (fadePagerTransition) {
+                                        // 60Hz/MEDIUM: تلاشٍ فقط، و ModulateAlpha يمنع إنشاء Buffer كامل للصفحة.
+                                        alpha = 1f - 0.25f * off
+                                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                                     }
                                 }
                             }

@@ -22,6 +22,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.performance.MotionSpecs
 import com.shopmanager.app.data.performance.PerformanceTier
+import com.shopmanager.app.data.performance.allowsRichMotion
 
 /**
  * STABILITY FIX: a fast double-tap on a back arrow (or back arrow + system
@@ -93,7 +94,7 @@ internal fun NavGraphBuilder.screen(
  */
 @Composable
 internal fun NavCoverScrim(entry: NavBackStackEntry, navController: NavController) {
-    if (LocalPerformanceTier.current != PerformanceTier.HIGH || MotionSpecs.reduceMotion()) return
+    if (!LocalPerformanceTier.current.allowsRichMotion || MotionSpecs.reduceMotion()) return
     val top by navController.currentBackStackEntryAsState()
     val covered = top != null && top?.id != entry.id
     val pushMs = MotionSpecs.navPushMillis()

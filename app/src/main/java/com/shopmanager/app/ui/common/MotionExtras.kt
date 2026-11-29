@@ -1,5 +1,17 @@
 package com.shopmanager.app.ui.common
 
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -34,18 +46,19 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.shopmanager.app.data.performance.LocalPerformanceTier
+import com.shopmanager.app.data.performance.allowsRichMotion
 import com.shopmanager.app.data.performance.MotionSpecs
 import com.shopmanager.app.data.performance.PerformanceTier
 import com.shopmanager.app.ui.theme.LocalSemanticColors
 
 @Composable
 fun Modifier.pressScale(interactionSource: InteractionSource): Modifier {
-    if (LocalPerformanceTier.current != PerformanceTier.HIGH) {
+    if (!LocalPerformanceTier.current.allowsRichMotion) {
         // LOW: لا نوابض ولا تحجيم، لكن يبقى تأكيد اللمس: خفوت قصير (75ms) يُقرأ في مرحلة الرسم فقط.
         val pressed by interactionSource.collectIsPressedAsState()
         val a = animateFloatAsState(
             targetValue = if (pressed) 0.72f else 1f,
-            animationSpec = tween(75, easing = MotionSpecs.claudeEasing),
+            animationSpec = tween(MotionSpecs.fastMs, easing = MotionSpecs.claudeEasing),
             label = "pressAlphaLow"
         )
         return this.graphicsLayer {
@@ -71,29 +84,6 @@ fun Modifier.pressScale(interactionSource: InteractionSource): Modifier {
 }
 
 /**
- * استقرار قيمة رقمية عند تغيّرها: تلاشٍ خفيف + إزاحة رأسية صغيرة (5dp) تُقرأ في graphicsLayer
- * (مرحلة الرسم، بلا إعادة تركيب). لا عدّ تصاعدي ولا أرقام وسيطة. HIGH فقط وبلا reduceMotion.
- * أول قيمة تُعرض بلا حركة؛ كل تغيّر بعدها يشغّل الاستقرار.
- */
-@Composable
-fun Modifier.valueSettle(key: Any?): Modifier {
-    if (LocalPerformanceTier.current != PerformanceTier.HIGH || MotionSpecs.reduceMotion()) return this
-    val progress = remember { Animatable(1f) }
-    val seen = remember { booleanArrayOf(false) }
-    LaunchedEffect(key) {
-        if (!seen[0]) { seen[0] = true; return@LaunchedEffect }
-        progress.snapTo(0f)
-        progress.animateTo(1f, tween(MotionSpecs.slowMs, easing = MotionSpecs.claudeEasing))
-    }
-    return this.graphicsLayer {
-        val p = progress.value
-        alpha = 0.35f + 0.65f * p
-        translationY = (1f - p) * 5.dp.toPx()
-        compositingStrategy = CompositingStrategy.ModulateAlpha
-    }
-}
-
-/**
  * true أثناء تشغيل انتقال شاشات (المدخل الحالي في المكدس ليس RESUMED بعد).
  * يُقرأ داخل graphicsLayer/drawBehind فقط، فلا يُعاد تركيب أي بطاقة عند تبدّله.
  */
@@ -109,14 +99,99 @@ fun AnimatedAmount(
     maxLines: Int = 1,
     format: (Double) -> String = { Formatters.number(it) }
 ) {
-    Text(
-        text = format(amount) + suffix,
-        modifier = modifier.valueSettle(amount),
+    RollingNumberText(
+        text = format(amount),
+        value = amount,
+        modifier = modifier,
         style = style.tabular(),
         color = color,
-        maxLines = maxLines,
-        softWrap = false
+        suffix = suffix,
+        maxLines = maxLines
     )
+}
+
+private class RollingState(var text: String, var value: Double) {
+    var previous by mutableStateOf<String?>(null)
+    var up = true
+}
+
+/**
+ * عداد يتدحرج: الخانات المتغيّرة فقط تنزلق رأسياً (للأعلى عند الزيادة). أول عرض بلا حركة، وفي السكون
+ * نص عادي واحد بلا أي طبقات. الأرقام دائماً LTR. LOW و reduceMotion: تغيير فوري.
+ */
+@Composable
+fun RollingNumberText(
+    text: String,
+    value: Double,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight? = null,
+    suffix: String = "",
+    maxLines: Int = 1
+) {
+    val enabled = LocalPerformanceTier.current.allowsRichMotion && !MotionSpecs.reduceMotion()
+    val state = remember { RollingState(text, value) }
+    val progress = remember { Animatable(1f) }
+    var shown by remember { mutableStateOf(text) }
+    LaunchedEffect(text, enabled) {
+        // نص يحوي حروفاً (وحدات عربية) لا يُجزّأ حتى لا ينكسر اتصال الحروف.
+        val canRoll = enabled && text != state.text && text.none { it.isLetter() } && state.text.none { it.isLetter() }
+        if (canRoll) {
+            progress.snapTo(0f)
+            state.up = value >= state.value
+            state.previous = state.text
+        } else {
+            state.previous = null
+        }
+        state.text = text
+        state.value = value
+        shown = text
+        if (canRoll) {
+            progress.animateTo(1f, tween(MotionSpecs.normalMs, easing = MotionSpecs.claudeEasing))
+            state.previous = null
+        }
+    }
+    val previous = state.previous
+    val display = if (enabled) shown else text
+    if (previous == null || !enabled) {
+        Text(display + suffix, modifier, color = color, style = style, fontWeight = fontWeight, maxLines = maxLines, softWrap = false)
+        return
+    }
+    Row(modifier.clearAndSetSemantics { contentDescription = display + suffix }) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(Modifier.clipToBounds()) {
+                display.forEachIndexed { i, c ->
+                    val old = previous.getOrNull(previous.length - display.length + i)
+                    if (old == c) {
+                        Text(c.toString(), color = color, style = style, fontWeight = fontWeight, maxLines = 1)
+                    } else {
+                        Box {
+                            Text(
+                                c.toString(),
+                                Modifier.graphicsLayer {
+                                    translationY = (1f - progress.value) * size.height * (if (state.up) 1f else -1f)
+                                },
+                                color = color, style = style, fontWeight = fontWeight, maxLines = 1
+                            )
+                            if (old != null) {
+                                Text(
+                                    old.toString(),
+                                    Modifier.graphicsLayer {
+                                        translationY = progress.value * size.height * (if (state.up) -1f else 1f)
+                                    },
+                                    color = color, style = style, fontWeight = fontWeight, maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (suffix.isNotEmpty()) {
+            Text(suffix, color = color, style = style, fontWeight = fontWeight, maxLines = 1, softWrap = false)
+        }
+    }
 }
 
 @Composable
@@ -125,10 +200,10 @@ fun AnimatedCheckmark(
     size: Dp = 22.dp,
     color: Color = LocalSemanticColors.current.success
 ) {
-    val high = LocalPerformanceTier.current == PerformanceTier.HIGH && !MotionSpecs.reduceMotion()
+    val high = LocalPerformanceTier.current.allowsRichMotion && !MotionSpecs.reduceMotion()
     val progress = remember { Animatable(if (high) 0f else 1f) }
     LaunchedEffect(high) {
-        if (high) progress.animateTo(1f, tween(420, easing = MotionSpecs.claudeEasing))
+        if (high) progress.animateTo(1f, tween(MotionSpecs.emphasizedMs, easing = MotionSpecs.claudeEasing))
     }
     Canvas(modifier.size(size)) {
         val p = progress.value
@@ -170,7 +245,7 @@ fun ProgressRing(
     color: Color = LocalSemanticColors.current.success,
     trackColor: Color = MaterialTheme.colorScheme.outlineVariant
 ) {
-    val high = LocalPerformanceTier.current == PerformanceTier.HIGH
+    val high = LocalPerformanceTier.current.allowsRichMotion
     val animated = remember { Animatable(if (high) 0f else progress) }
     val entranceMs = MotionSpecs.entranceMillis()
     LaunchedEffect(progress, high) {
@@ -195,7 +270,7 @@ fun SkeletonCrossfade(
     skeleton: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
-    if (LocalPerformanceTier.current != PerformanceTier.HIGH) {
+    if (!LocalPerformanceTier.current.allowsRichMotion) {
         if (loading) skeleton() else content()
     } else {
         Crossfade(
@@ -211,16 +286,19 @@ val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { nu
 
 val LocalNavAnimatedScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
+/** عنصر مشترك (الاسم أو الصورة) بين صف العميل وشاشة تفاصيله. LOW و reduceMotion: بلا انتقال مشترك. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.personSharedBounds(personId: String): Modifier {
-    if (LocalPerformanceTier.current != PerformanceTier.HIGH) return this
+fun Modifier.personSharedBounds(personId: String, part: String): Modifier {
+    if (!LocalPerformanceTier.current.allowsRichMotion || MotionSpecs.reduceMotion()) return this
     val shared = LocalSharedTransitionScope.current ?: return this
     val visibility = LocalNavAnimatedScope.current ?: return this
+    val duration = MotionSpecs.navPushMillis()
     return with(shared) {
         this@personSharedBounds.sharedBounds(
-            sharedContentState = rememberSharedContentState(key = "person_$personId"),
-            animatedVisibilityScope = visibility
+            sharedContentState = rememberSharedContentState(key = "person_${part}_$personId"),
+            animatedVisibilityScope = visibility,
+            boundsTransform = BoundsTransform { _, _ -> tween(duration, easing = MotionSpecs.navEasing) }
         )
     }
 }

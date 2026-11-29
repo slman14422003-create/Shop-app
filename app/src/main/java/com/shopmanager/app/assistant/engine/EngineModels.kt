@@ -23,7 +23,7 @@ enum class Period { TODAY, WEEK, MONTH }
 /** مستوى الثقة بمطابقة كيان مع قاعدة بيانات التطبيق. */
 enum class MatchLevel { EXACT, HIGH, MEDIUM, NEW, NONE }
 
-enum class AmbiguityKind { PERSON, MATERIAL, INTENT, FUZZY_PERSON, FUZZY_MATERIAL }
+enum class AmbiguityKind { PERSON, MATERIAL, INTENT, FUZZY_PERSON, FUZZY_MATERIAL, SUGGESTION }
 
 /** عميل معروف في قاعدة البيانات (لقطة تُبنى من الـ ViewModel، بلا Firestore داخل المحرك). */
 data class KnownPerson(
@@ -146,8 +146,13 @@ data class Command(
     val isCorrection: Boolean = false,
     val fromChoice: Boolean = false,
     val listMode: Boolean = false,
-    val contextNote: String? = null
+    val contextNote: String? = null,
+    /** أسماء بديلة تُحفظ بعد نجاح التنفيذ فقط (من اختيار المستخدم أو تصحيحه لنص الطلب). */
+    val aliasesToLearn: List<AliasLearn> = emptyList()
 ) {
+    /** كل ما يُتعلَّم من هذا الأمر: [aliasToLearn] القديم + [aliasesToLearn]. */
+    val allAliasesToLearn: List<AliasLearn> get() = listOfNotNull(aliasToLearn) + aliasesToLearn
+
     /** مكتمل ولا غموض فيه، جاهز لبطاقة التأكيد/التنفيذ. */
     val isReady: Boolean get() = missing.isEmpty() && ambiguity == null && intent != Intent.UNKNOWN
 

@@ -31257,9 +31257,7 @@ HSPLcom/shopmanager/app/data/performance/PerformanceTier;->values()[Lcom/shopman
 Lcom/shopmanager/app/data/performance/RefreshRatePolicy;
 HSPLcom/shopmanager/app/data/performance/RefreshRatePolicy;-><clinit>()V
 HSPLcom/shopmanager/app/data/performance/RefreshRatePolicy;-><init>()V
-HSPLcom/shopmanager/app/data/performance/RefreshRatePolicy;->apply(Landroid/view/Window;Landroid/view/Display;Lcom/shopmanager/app/data/performance/PerformanceTier;)V
-HSPLcom/shopmanager/app/data/performance/RefreshRatePolicy;->applyFrameRateHint(Landroid/view/Window;Lcom/shopmanager/app/data/performance/PerformanceTier;)V
-HSPLcom/shopmanager/app/data/performance/RefreshRatePolicy;->choose(Ljava/util/List;Lcom/shopmanager/app/data/performance/PerformanceTier;)Landroid/view/Display$Mode;
+HSPLcom/shopmanager/app/data/performance/RefreshRatePolicy;->apply(Landroid/view/Window;Landroid/view/Display;Lcom/shopmanager/app/data/performance/PerformanceTier;Z)V
 Lcom/shopmanager/app/data/performance/RefreshRatePolicy$$ExternalSyntheticLambda3;
 HSPLcom/shopmanager/app/data/performance/RefreshRatePolicy$$ExternalSyntheticLambda3;-><init>()V
 Lcom/shopmanager/app/data/performance/RefreshRatePolicy$$ExternalSyntheticLambda4;

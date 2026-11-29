@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.shopmanager.app.assistant.engine.VoiceLevel
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -123,10 +127,11 @@ fun VoiceStatusArea(assistant: AssistantViewModel, onTypeInstead: (String) -> Un
             is VoiceUiState.Listening -> StatusCard(
                 if (listMode) "أنا أسمع… قُل المواد وبعد كل وحدة وقفة، وقُل \"خلصت\" بالنهاية" else "أنا أسمع…",
                 s.partial,
-                s.level
+                s.level,
+                s.peak
             ) { assistant.cancelVoice() }
-            is VoiceUiState.Preparing -> StatusCard("بجهّز الصوت…", "", 0f) { assistant.cancelVoice() }
-            is VoiceUiState.Processing -> StatusCard("بفهم كلامك…", "", 0f) { assistant.cancelVoice() }
+            is VoiceUiState.Preparing -> StatusCard("بجهّز الصوت…", "", 0f, 0f) { assistant.cancelVoice() }
+            is VoiceUiState.Processing -> StatusCard("بفهم كلامك…", "", 0f, 0f) { assistant.cancelVoice() }
             is VoiceUiState.Unavailable -> {
                 Text(s.message, style = MaterialTheme.typography.bodySmall, color = AssistantWarnOrange)
                 LaunchedEffect(s) { delay(4000L) }
@@ -138,12 +143,31 @@ fun VoiceStatusArea(assistant: AssistantViewModel, onTypeInstead: (String) -> Un
     }
 }
 
+/** مؤشر مستوى الصوت: أعمدة لكل منها عمود قمة باهت خلف العمود الفعلي. */
 @Composable
-private fun StatusCard(title: String, partial: String, level: Float, onCancel: () -> Unit) {
+private fun LevelMeter(level: Float, peak: Float, bars: Int = 7) {
+    Row(
+        Modifier.height(28.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 0 until bars) {
+            val active = (4 + 20 * VoiceLevel.barFraction(level, i, bars)).dp
+            val faint = (4 + 20 * VoiceLevel.barFraction(peak, i, bars)).dp
+            Box(Modifier.width(4.dp).height(28.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(4.dp).height(faint).background(AssistantWarnOrange.copy(alpha = 0.3f), CircleShape))
+                Box(Modifier.width(4.dp).height(active).background(AssistantWarnOrange, CircleShape))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(title: String, partial: String, level: Float, peak: Float, onCancel: () -> Unit) {
     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size((10 + (level * 40f).coerceIn(0f, 14f)).dp).background(AssistantWarnOrange, CircleShape))
+                LevelMeter(level, peak)
                 Text(title, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.labelLarge)
                 IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, contentDescription = "إلغاء") }
             }

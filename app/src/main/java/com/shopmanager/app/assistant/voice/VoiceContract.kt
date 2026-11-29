@@ -15,7 +15,7 @@ data class VoiceSettings(
 sealed interface VoiceUiState {
     data object Idle : VoiceUiState
     data object Preparing : VoiceUiState
-    data class Listening(val partial: String, val level: Float) : VoiceUiState
+    data class Listening(val partial: String, val level: Float, val peak: Float = 0f) : VoiceUiState
     data object Processing : VoiceUiState
     data class Unavailable(val message: String) : VoiceUiState
 }

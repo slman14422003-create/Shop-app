@@ -237,6 +237,15 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     private val _homeSuggestions = MutableStateFlow<List<HomeSuggestion>>(emptyList())
     val homeSuggestions: StateFlow<List<HomeSuggestion>> = _homeSuggestions
 
+    @Volatile private var habitAlerts: List<com.shopmanager.app.assistant.engine.RecurringAlert> = emptyList()
+
+    /** تُستدعى من المساعد مع كل تحديث بيانات: لا تعمل شيئاً إن لم تتغيّر القائمة. */
+    fun updateHabitAlerts(list: List<com.shopmanager.app.assistant.engine.RecurringAlert>) {
+        if (list == habitAlerts) return
+        habitAlerts = list
+        refreshHomeSuggestions(rotate = false)
+    }
+
     private var enterJob: Job? = null
     private var lastEnterAt = 0L
 
@@ -256,12 +265,13 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     private fun refreshHomeSuggestions(rotate: Boolean) {
         enterJob?.cancel()
         enterJob = viewModelScope.launch(Dispatchers.Default) {
+            val alerts = habitAlerts
             val items = withTimeoutOrNull(2500L) { catalog.first { it.isNotEmpty() } } ?: catalog.value
             val current = (withTimeoutOrNull(2500L) { uiState.first { !it.isLoading } } ?: uiState.value)
                 .materials.map { it.name }
             val picks = withContext(LearningHub.io) {
                 finderStore.preload()
-                usage.pickSuggestions(finderStore, items, current, 4, rotate)
+                usage.pickSuggestions(finderStore, items, current, 4, rotate, alerts)
             }
             _homeSuggestions.value = picks.filter { it.kind !in sessionHidden }
         }

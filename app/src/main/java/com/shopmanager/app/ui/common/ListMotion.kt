@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.performance.MotionSpecs
+import com.shopmanager.app.data.performance.allowsRichMotion
 import com.shopmanager.app.data.performance.PerformanceTier
 
 /**
@@ -13,7 +14,7 @@ import com.shopmanager.app.data.performance.PerformanceTier
  */
 @Composable
 fun LazyItemScope.tierAnimateItem(): Modifier =
-    if (LocalPerformanceTier.current == PerformanceTier.HIGH) {
+    if (LocalPerformanceTier.current.allowsRichMotion) {
         Modifier.animateItem(
             fadeInSpec = MotionSpecs.contentTween(),
             placementSpec = MotionSpecs.reorderSpring(),

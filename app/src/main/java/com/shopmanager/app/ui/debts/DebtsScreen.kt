@@ -726,7 +726,6 @@ private fun SwipeRevealRow(
                     ) else Modifier
                 )
                 .pressScale(rowInteraction)
-                .personSharedBounds(person.id)
                 .background(cs.surfaceContainerHigh, shape)
                 .border(AppBorderWidth, appBorderColor(), shape)
                 .clip(shape)
@@ -802,6 +801,7 @@ private fun PersonRowContent(person: Person, status: PersonStatus) {
             if (ringProgress != null) {
                 ProgressRing(progress = ringProgress, size = 52.dp, color = DebtColorPaid)
             }
+            Box(Modifier.personSharedBounds(person.id, "avatar")) {
             AppIconCircle(color = avatarColor, size = 44.dp) {
                 Text(
                     person.name.firstOrNull()?.uppercase() ?: "?",
@@ -809,11 +809,13 @@ private fun PersonRowContent(person: Person, status: PersonStatus) {
                     fontWeight = FontWeight.Bold
                 )
             }
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
             Text(
                 person.name,
+                modifier = Modifier.personSharedBounds(person.id, "name"),
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = AppBodyLargeSize),
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,

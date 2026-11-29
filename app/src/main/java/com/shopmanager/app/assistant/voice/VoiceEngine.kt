@@ -6,7 +6,7 @@ import com.shopmanager.app.assistant.engine.VocabularyList
 internal interface EngineSink {
     fun onReady()
     fun onPartial(text: String)
-    fun onLevel(level: Float)
+    fun onLevel(level: Float, peak: Float)
     fun onProcessing()
     fun onResult(result: SpeechResult)
     fun onError(message: String, retryNext: Boolean)

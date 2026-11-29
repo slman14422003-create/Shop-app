@@ -232,6 +232,7 @@ fun PersonDetailScreen(
         topBar = {
             ScreenTopBar(
                 title = person.name,
+                titleModifier = Modifier.personSharedBounds(person.id, "name"),
                 reservedIcons = 1,
                 navigation = {
                     ScreenIconButton(
@@ -705,11 +706,11 @@ private fun BalanceCard(
     val currency = AppSettingsState.currencySymbol
     val chipColor = status.bucket.fixedColor()
     AppOutlinedCard(
-        modifier = Modifier.personSharedBounds(personId),
         shape = RoundedCornerShape(AppCardLargeRadius)
     ) {
         Column(Modifier.padding(AppSpace20)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.personSharedBounds(personId, "avatar")) {
                 AppIconCircle(color = avatarColor, size = 48.dp) {
                     Text(
                         name.firstOrNull()?.uppercase() ?: "?",
@@ -717,6 +718,7 @@ private fun BalanceCard(
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium
                     )
+                }
                 }
                 Spacer(Modifier.width(AppSpaceMd))
                 Text(

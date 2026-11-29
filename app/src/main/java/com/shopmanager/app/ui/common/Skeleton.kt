@@ -34,12 +34,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -93,17 +95,20 @@ fun SkeletonBox(
     val layered = modifier
 
     val withSheen = if (tier == PerformanceTier.HIGH && phase != null) {
-        Modifier.drawWithContent {
-            drawContent()
+        // فرشاة واحدة تُبنى مرة لكل حجم داخل drawWithCache؛ كل إطار يزيحها بـ translate فقط.
+        Modifier.drawWithCache {
             val band = size.width * 0.6f
-            val start = -band + (size.width + band) * phase.value
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, sheen, Color.Transparent),
-                    startX = start,
-                    endX = start + band
-                )
+            val brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, sheen, Color.Transparent),
+                startX = 0f,
+                endX = band
             )
+            val bandSize = Size(band, size.height)
+            onDrawWithContent {
+                drawContent()
+                val dx = -band + (size.width + band) * phase.value
+                translate(left = dx) { drawRect(brush = brush, size = bandSize) }
+            }
         }
     } else Modifier
 

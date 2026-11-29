@@ -91,6 +91,12 @@ fun AssistantCardView(
                 if (card.details.isNotBlank()) {
                     Text(card.details, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (card.learned.isNotEmpty()) {
+                    card.learned.forEach { l ->
+                        Text("تعلّمت: «${l.alias}» = ${l.canonical}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    AppPillButton("تراجع عن التعلّم", { assistant.undoLearning(message.id) }, tonal = true, height = 34.dp)
+                }
                 val undoId = card.undoId
                 var editingResult by remember(message.id) { mutableStateOf(false) }
                 if (undoId != null && undoId in undoable) {

@@ -16,9 +16,11 @@ import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import com.shopmanager.app.assistant.engine.SilenceDetector
 import com.shopmanager.app.assistant.engine.SpeechAlt
 import com.shopmanager.app.assistant.engine.SpeechResult
 import com.shopmanager.app.assistant.engine.VocabularyList
+import com.shopmanager.app.assistant.engine.VoiceLevel
 
 internal class SystemSpeechEngine(context: Context) : VoiceEngine {
     private val appContext = context.applicationContext
@@ -34,8 +36,9 @@ internal class SystemSpeechEngine(context: Context) : VoiceEngine {
     @Volatile private var active = false
     private var watchdog: Runnable? = null
     private var retried = false
-    private var heardSpeech = false
-    private var lastVoiceAt = 0L
+    private var detector: SilenceDetector? = null
+    private val level = VoiceLevel()
+    private var noSpeechStop = false
     private var stopRequested = false
     private var focusRequest: AudioFocusRequest? = null
     private var focusHeld = false
@@ -141,8 +144,9 @@ internal class SystemSpeechEngine(context: Context) : VoiceEngine {
                 s.onError("اللغة العربية غير متوفرة في خدمة الصوت", false)
                 return
             }
-            heardSpeech = false
-            lastVoiceAt = 0L
+            detector = SilenceDetector(settings.autoStopMs)
+            level.reset()
+            noSpeechStop = false
             stopRequested = false
             requestFocus()
             val r = recognizer ?: createRecognizer().also { recognizer = it }
@@ -227,27 +231,35 @@ internal class SystemSpeechEngine(context: Context) : VoiceEngine {
         }
 
         override fun onBeginningOfSpeech() {
-            heardSpeech = true
-            lastVoiceAt = SystemClock.elapsedRealtime()
+            detector?.markSpeech(SystemClock.elapsedRealtime())
         }
 
         override fun onBufferReceived(buffer: ByteArray?) {}
         override fun onEvent(eventType: Int, params: Bundle?) {}
 
         override fun onRmsChanged(rmsdB: Float) {
-            sink?.onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
-            if (!active || stopRequested) return
             val now = SystemClock.elapsedRealtime()
-            if (rmsdB >= SPEECH_RMS_DB) {
-                heardSpeech = true
-                lastVoiceAt = now
-            } else if (heardSpeech && lastVoiceAt > 0L && now - lastVoiceAt >= settings.autoStopMs) {
-                stopRequested = true
-                try {
-                    recognizer?.stopListening()
-                } catch (t: Throwable) {
-                    Log.w(TAG, "silence stopListening failed", t)
+            sink?.onLevel(level.update(rmsdB, now), level.peak)
+            if (!active || stopRequested) return
+            when (detector?.onLevel(rmsdB, now)) {
+                SilenceDetector.Action.STOP_AFTER_SPEECH -> {
+                    stopRequested = true
+                    stopListeningSafely("silence")
                 }
+                SilenceDetector.Action.STOP_NO_SPEECH -> {
+                    stopRequested = true
+                    noSpeechStop = true
+                    stopListeningSafely("no speech")
+                }
+                else -> {}
+            }
+        }
+
+        private fun stopListeningSafely(why: String) {
+            try {
+                recognizer?.stopListening()
+            } catch (t: Throwable) {
+                Log.w(TAG, "$why stopListening failed", t)
             }
         }
 
@@ -258,8 +270,7 @@ internal class SystemSpeechEngine(context: Context) : VoiceEngine {
         override fun onPartialResults(partialResults: Bundle?) {
             val t = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
             if (!t.isNullOrBlank()) {
-                heardSpeech = true
-                lastVoiceAt = SystemClock.elapsedRealtime()
+                detector?.markSpeech(SystemClock.elapsedRealtime())
                 sink?.onPartial(t)
             }
         }
@@ -288,7 +299,7 @@ internal class SystemSpeechEngine(context: Context) : VoiceEngine {
                 }
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                     destroyRecognizer()
-                    if (!retried) {
+                    if (!noSpeechStop && !retried) {
                         retried = true
                         main.post { begin() }
                     } else {
@@ -379,7 +390,6 @@ internal class SystemSpeechEngine(context: Context) : VoiceEngine {
         private const val TAG = "SystemSpeechEngine"
         private const val GOOGLE_PACKAGE = "com.google.android.googlequicksearchbox"
         private const val MAX_BIAS = 100
-        private const val SPEECH_RMS_DB = 4f
         private val LOCALES = listOf("ar-SY", "ar-LB", "ar-JO", "ar-SA")
     }
 }

@@ -72,7 +72,7 @@ import kotlinx.coroutines.delay
 /*
  * AppPerformance.kt — ملف الأداء والحركة الوحيد في التطبيق. كل ما يقرر "كم تأثيراً يتحمل هذا الجهاز"
  * وكيف تتحرك الواجهة موجود هنا، بالترتيب:
- *   1) [PerformanceTier] / [PerformanceMode] / [resolvePerformanceTier]: المستويان LOW/HIGH وكيف يُحسم المستوى الفعلي.
+ *   1) [PerformanceTier] / [PerformanceMode] / [resolvePerformanceTier]: المستويات LOW/MEDIUM/HIGH وكيف يُحسم المستوى الفعلي.
  *   2) [SystemMotion]: قيود الحركة من النظام (إزالة الحركة، توفير الطاقة).
  *   3) [DevicePerformance]: كشف قدرة الجهاز (RAM، الأنوية، heap، GPU) مع تخزين الحكم محلياً.
  *   4) [RefreshRatePolicy]: اختيار معدل تحديث الشاشة حسب المستوى.
@@ -86,9 +86,22 @@ enum class PerformanceTier {
     /** الاقتصادي: بلا أي تأثيرات؛ انتقالات تلاشٍ بسيطة فقط. */
     LOW,
 
+    /**
+     * المتوسط (أجهزة 60Hz القادرة): حركة غنية كاملة (نوابض، دخول الصفوف، انتقالات الشاشات، ضغط الأزرار)
+     * لكن بلا الضبابية (blur) ولا الهالة (glow) ولا اللمعة (sheen) ولا الظل الحقيقي ولا الحركات اللانهائية الثقيلة،
+     * فتبقى ميزانية الإطار 16.6ms آمنة.
+     */
+    MEDIUM,
+
     /** القوي: كل التأثيرات — انتقالات أغنى، لمعان تحميل، رموز متحركة (والضبابية للأجهزة الأقوى فقط عبر [LocalHeavyFx]). */
     HIGH
 }
+
+/** حركة غنية (نوابض، دخول، ضغط، انتقالات): HIGH وMEDIUM. */
+val PerformanceTier.allowsRichMotion: Boolean get() = this != PerformanceTier.LOW
+
+/** مؤثرات ثقيلة (blur، glow، sheen، ظل حقيقي، حركات لانهائية): HIGH فقط. */
+val PerformanceTier.allowsHeavyEffects: Boolean get() = this == PerformanceTier.HIGH
 
 /**
  * "تفضيل الأداء" (الإعدادات ← الأداء): AUTO (يقرر التطبيق وحده)، HIGH (كل التأثيرات دائماً)، LOW (بلا تأثيرات).
@@ -119,8 +132,11 @@ fun resolvePerformanceTier(
         PerformanceMode.LOW -> PerformanceTier.LOW
         PerformanceMode.AUTO -> when {
             limit == SystemMotionLimit.POWER_SAVE -> PerformanceTier.LOW
-            thermalStatus >= THERMAL_STATUS_MODERATE -> PerformanceTier.LOW
+            thermalStatus >= THERMAL_STATUS_SEVERE -> PerformanceTier.LOW
             memoryLow -> PerformanceTier.LOW
+            // حرارة متوسطة: نسقط المؤثرات الثقيلة فقط (MEDIUM) بدل قطع الحركة كلها دفعة واحدة.
+            thermalStatus >= THERMAL_STATUS_MODERATE ->
+                if (detected == PerformanceTier.HIGH) PerformanceTier.MEDIUM else detected
             else -> detected
         }
     }
@@ -128,6 +144,35 @@ fun resolvePerformanceTier(
 
 /** = PowerManager.THERMAL_STATUS_MODERATE (API 29) كثابت كي لا نحتاج فحص الإصدار عند المقارنة. */
 const val THERMAL_STATUS_MODERATE = 2
+
+/** = PowerManager.THERMAL_STATUS_SEVERE (API 29). */
+const val THERMAL_STATUS_SEVERE = 3
+
+/**
+ * Hysteresis للمستوى التلقائي: النزول فوري، أما الصعود لمستوى أعلى فلا يحدث قبل [holdMs] (دقيقتان افتراضياً)
+ * من آخر نزول — فلا تومض التأثيرات تشغيلاً وإيقافاً حين تتذبذب الحرارة أو ضغط الذاكرة قرب العتبة.
+ * [enabled] = false (اختيار يدوي من الإعدادات) يعيد [target] كما هو بلا أي تأخير.
+ */
+@Composable
+fun rememberHysteresisTier(target: PerformanceTier, enabled: Boolean, holdMs: Long = 120_000L): PerformanceTier {
+    var applied by remember { mutableStateOf(target) }
+    var lastDropAt by remember { mutableStateOf(0L) }
+    LaunchedEffect(target, enabled) {
+        when {
+            !enabled -> applied = target
+            target.ordinal < applied.ordinal -> {
+                lastDropAt = SystemClock.elapsedRealtime()
+                applied = target
+            }
+            target.ordinal > applied.ordinal -> {
+                val wait = lastDropAt + holdMs - SystemClock.elapsedRealtime()
+                if (wait > 0L) delay(wait)
+                applied = target
+            }
+        }
+    }
+    return if (enabled) applied else target
+}
 
 // ───────────────────────── 2) قيود الحركة من النظام ─────────────────────────
 
@@ -165,7 +210,7 @@ object DevicePerformance {
     private const val KEY_TIER = "performance_tier"
     private const val KEY_DETECTION_VERSION = "performance_tier_version"
     // ارفع هذا الرقم كلما تغيّر منطق [currentDeviceInfo].
-    private const val CURRENT_DETECTION_VERSION = 6
+    private const val CURRENT_DETECTION_VERSION = 7
 
     private const val LOW_RAM_THRESHOLD_MB = 3072L
     // OpenGL ES 3.0 = 0x30000 (النسخة الرئيسية في أعلى 16 بت).
@@ -187,7 +232,8 @@ object DevicePerformance {
         val weakGpu: Boolean,
         val memoryClassMb: Int,
         val weakMemoryClass: Boolean,
-        val tier: PerformanceTier
+        val tier: PerformanceTier,
+        val maxRefreshHz: Float = 0f
     )
 
     @Suppress("DEPRECATION")
@@ -227,10 +273,14 @@ object DevicePerformance {
         // شاشة 60Hz أو أقل على جهاز قديم/محدود: ميزانية الإطار 16.6ms فقط.
         val slowDisplay = maxDisplayHz(context) in 1f..61f
         val oldOrLimited = Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q || totalRamMb in 1..4600L || cores in 1..6
-        val tier = if (
-            lowRam || osFlaggedLowRam || weakGpu || weakMemoryClass || veryOld || (slowDisplay && oldOrLimited)
-        ) PerformanceTier.LOW else PerformanceTier.HIGH
-        return DeviceInfo(totalRamMb, cores, osFlaggedLowRam, weakGpu, memoryClassMb, weakMemoryClass, tier)
+        val maxHz = maxDisplayHz(context)
+        // جهاز قادر لكن شاشته 60Hz: MEDIUM (حركة غنية بلا مؤثرات ثقيلة)؛ 90Hz+ يبقى HIGH.
+        val tier = when {
+            lowRam || osFlaggedLowRam || weakGpu || weakMemoryClass || veryOld || (slowDisplay && oldOrLimited) -> PerformanceTier.LOW
+            slowDisplay -> PerformanceTier.MEDIUM
+            else -> PerformanceTier.HIGH
+        }
+        return DeviceInfo(totalRamMb, cores, osFlaggedLowRam, weakGpu, memoryClassMb, weakMemoryClass, tier, maxHz)
     }
 
     /** يقرأ التصنيف المخزَّن إن كان بنسخة المنطق الحالية، وإلا يقيس من جديد ويحفظ. */
@@ -238,7 +288,11 @@ object DevicePerformance {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getInt(KEY_DETECTION_VERSION, -1) == CURRENT_DETECTION_VERSION) {
             prefs.getString(KEY_TIER, null)?.let { cached ->
-                return if (cached == "LOW") PerformanceTier.LOW else PerformanceTier.HIGH
+                return when (cached) {
+                    "LOW" -> PerformanceTier.LOW
+                    "MEDIUM" -> PerformanceTier.MEDIUM
+                    else -> PerformanceTier.HIGH
+                }
             }
         }
         val tier = currentDeviceInfo(context).tier
@@ -249,15 +303,19 @@ object DevicePerformance {
         return tier
     }
 
-    /** ينزل بالتصنيف المخزَّن من HIGH إلى LOW حين يرصد [JankMonitor] تقطعاً فعلياً. يُعيد المستوى الجديد. */
+    /** ينزل بالتصنيف المخزَّن خطوة واحدة (HIGH ← MEDIUM ← LOW) حين يرصد [JankMonitor] تقطعاً فعلياً. يُعيد المستوى الجديد. */
     fun downgradeCachedTier(context: Context): PerformanceTier {
         val current = detectTier(context)
-        if (current == PerformanceTier.LOW) return PerformanceTier.LOW
+        val next = when (current) {
+            PerformanceTier.HIGH -> PerformanceTier.MEDIUM
+            else -> PerformanceTier.LOW
+        }
+        if (next == current) return current
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_TIER, PerformanceTier.LOW.name)
+            .putString(KEY_TIER, next.name)
             .putInt(KEY_DETECTION_VERSION, CURRENT_DETECTION_VERSION)
             .apply()
-        return PerformanceTier.LOW
+        return next
     }
 
     /** يمسح التصنيف المخزَّن ليُقاس من جديد (زر "إعادة فحص أداء الجهاز"). */
@@ -272,58 +330,83 @@ object DevicePerformance {
 // ───────────────────────── 4) معدل تحديث الشاشة ─────────────────────────
 
 /**
- * سياسة معدل التحديث حسب وضع الأداء:
- * - القوي (HIGH): أقرب وضع إلى 90Hz (ثابت وسلس وأوفر من 120Hz). إن لم يدعم
- *   الجهاز 90 يُختار أقرب وضع أعلى منه، وإن كانت الشاشة 60Hz فقط تبقى 60 وتتولّى
- *   [com.shopmanager.app.ui.common.MotionSpecs] جعل الحركة أسرع استجابة.
- * - الاقتصادي (LOW): أقرب وضع إلى 40Hz (تلميح إطارات 40 على أندرويد 15+)، وكل مدد الحركة
- *   مضاعفات 25ms = إطار واحد @40Hz فتتوزع الإطارات بالتساوي.
- * لا يتغير الـ resolution أبداً (نختار فقط من أوضاع بنفس الدقة) لتفادي وميض تبديل الوضع.
+ * سياسة معدل التحديث: لا نفرض وضع عرض (preferredDisplayModeId يبقى بلا فرض) ونترك النظام يختار.
+ * - أندرويد 15+ (API 35): [View.requestedFrameRate] — الفئة HIGH أثناء التمرير والحركة فقط،
+ *   وNORMAL عند السكون. الاقتصادي (LOW) يبقى بتلميح 40Hz دائماً (كل مدد الحركة مضاعفات 25ms
+ *   = إطار واحد @40Hz).
+ * - الإصدارات الأقدم: [WindowManager.LayoutParams.preferredRefreshRate] فقط (بلا وضع عرض):
+ *   LOW ← أقرب معدل إلى 40Hz، النشاط ← أقرب معدل إلى 90Hz، السكون ← 0 (قرار النظام).
+ * [active] = true أثناء اللمس/التمرير وبعده بمهلة قصيرة (يديرها MainActivity).
  */
 object RefreshRatePolicy {
     private const val HIGH_TARGET_HZ = 90f
-    // الاقتصادي: 40Hz — إطارات أقل = حمل أقل على معالج الرسوميات القديم. إن لم يوفّر
-    // العرض وضعاً قريباً من 40 يُختار أقرب وضع (غالباً 60) ويُرسَل تلميح إطارات 40 للنظام.
     private const val LOW_TARGET_HZ = 40f
     private const val HIGH_MIN_HZ = 85f
 
-    fun apply(window: Window, display: Display?, tier: PerformanceTier) {
-        if (display == null) return
-        val current = display.mode ?: return
-        val modes = display.supportedModes.filter {
-            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
-        }
-        val target = choose(modes, tier) ?: return
-        val attrs = window.attributes
-        if (attrs.preferredDisplayModeId == target.modeId && attrs.preferredRefreshRate == target.refreshRate) return
-        window.attributes = attrs.apply {
-            preferredDisplayModeId = target.modeId
-            preferredRefreshRate = target.refreshRate
-        }
-    }
-
-    /** تلميح معدل الإطارات للنظام (أندرويد 15+): الاقتصادي يطلب 40، غيره يرفع التلميح. */
-    fun applyFrameRateHint(window: Window, tier: PerformanceTier) {
-        if (Build.VERSION.SDK_INT < 35) return
-        runCatching {
-            window.decorView.requestedFrameRate =
-                if (tier == PerformanceTier.LOW) LOW_TARGET_HZ else View.REQUESTED_FRAME_RATE_CATEGORY_NO_PREFERENCE
-        }
-    }
-
-    private fun choose(modes: List<Display.Mode>, tier: PerformanceTier): Display.Mode? {
-        if (modes.isEmpty()) return null
-        return if (tier == PerformanceTier.HIGH) {
-            val fast = modes.filter { it.refreshRate >= HIGH_MIN_HZ }
-            if (fast.isEmpty()) {
-                modes.maxByOrNull { it.refreshRate }
-            } else {
-                fast.minWithOrNull(
-                    compareBy<Display.Mode>({ abs(it.refreshRate - HIGH_TARGET_HZ) }, { -it.refreshRate })
-                )
-            }
+    fun apply(window: Window, display: Display?, tier: PerformanceTier, active: Boolean) {
+        if (Build.VERSION.SDK_INT >= 35) {
+            applyFrameRate(window, tier, active)
+            clearLegacyPreference(window)
         } else {
-            modes.minWithOrNull(compareBy<Display.Mode>({ abs(it.refreshRate - LOW_TARGET_HZ) }, { it.refreshRate }))
+            applyLegacy(window, display, tier, active)
+        }
+    }
+
+    /** أندرويد 15+: تلميح معدل الإطارات على الـ decorView فقط. */
+    @androidx.annotation.RequiresApi(35)
+    private fun applyFrameRate(window: Window, tier: PerformanceTier, active: Boolean) {
+        val wanted = when {
+            tier == PerformanceTier.LOW -> LOW_TARGET_HZ
+            active -> View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+            else -> View.REQUESTED_FRAME_RATE_CATEGORY_NORMAL
+        }
+        runCatching {
+            val v = window.decorView
+            if (v.requestedFrameRate != wanted) v.requestedFrameRate = wanted
+        }
+    }
+
+    /** يزيل أي تفضيل قديم (وضع عرض/معدل) كي لا يتعارض مع requestedFrameRate. */
+    private fun clearLegacyPreference(window: Window) {
+        val attrs = window.attributes
+        if (attrs.preferredDisplayModeId == 0 && attrs.preferredRefreshRate == 0f) return
+        window.attributes = attrs.apply {
+            preferredDisplayModeId = 0
+            preferredRefreshRate = 0f
+        }
+    }
+
+    /** قبل أندرويد 15: preferredRefreshRate فقط، وpreferredDisplayModeId لا يُفرض أبداً. */
+    private fun applyLegacy(window: Window, display: Display?, tier: PerformanceTier, active: Boolean) {
+        val rate = if (display == null) 0f else {
+            val current = display.mode
+            val modes = if (current == null) emptyList() else display.supportedModes.filter {
+                it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+            }
+            when {
+                modes.isEmpty() -> 0f
+                tier == PerformanceTier.LOW -> nearest(modes, LOW_TARGET_HZ)
+                active -> highTarget(modes)
+                else -> 0f
+            }
+        }
+        val attrs = window.attributes
+        if (attrs.preferredDisplayModeId == 0 && attrs.preferredRefreshRate == rate) return
+        window.attributes = attrs.apply {
+            preferredDisplayModeId = 0
+            preferredRefreshRate = rate
+        }
+    }
+
+    private fun nearest(modes: List<Display.Mode>, target: Float): Float =
+        modes.minWithOrNull(compareBy<Display.Mode>({ abs(it.refreshRate - target) }, { it.refreshRate }))?.refreshRate ?: 0f
+
+    private fun highTarget(modes: List<Display.Mode>): Float {
+        val fast = modes.filter { it.refreshRate >= HIGH_MIN_HZ }
+        return if (fast.isEmpty()) {
+            modes.maxByOrNull { it.refreshRate }?.refreshRate ?: 0f
+        } else {
+            fast.minWithOrNull(compareBy<Display.Mode>({ abs(it.refreshRate - HIGH_TARGET_HZ) }, { -it.refreshRate }))?.refreshRate ?: 0f
         }
     }
 }
@@ -481,10 +564,12 @@ val LocalRefreshRateHz = staticCompositionLocalOf { 60f }
  * والـ lifecycle ≥ STARTED؛ غير ذلك تبقى ساكنة فلا تُهدر إطارات في الخلفية ولا على الأجهزة الضعيفة.
  */
 @Composable
-fun rememberInfiniteAnimationsAllowed(): Boolean {
+fun rememberInfiniteAnimationsAllowed(light: Boolean = false): Boolean {
     val tier = LocalPerformanceTier.current
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    return tier == PerformanceTier.HIGH && state.isAtLeast(Lifecycle.State.STARTED)
+    // light = حركة لانهائية خفيفة (مثل طفو الروبوت): مسموحة في MEDIUM أيضاً؛ الثقيلة HIGH فقط.
+    val tierOk = if (light) tier.allowsRichMotion else tier.allowsHeavyEffects
+    return tierOk && state.isAtLeast(Lifecycle.State.STARTED)
 }
 
 // ───────────────────────── 6) الحركة الموحّدة ─────────────────────────
@@ -508,15 +593,31 @@ object MotionSpecs {
     /** منحنى انتقال الشاشات بأسلوب iOS (UINavigationController). */
     val navEasing: Easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
+    /** "الحركة الغنية": HIGH وMEDIUM (المؤثرات الثقيلة لها فحصها المستقل: [allowsHeavyEffects]). */
     @Composable
-    private fun isHigh(): Boolean = LocalPerformanceTier.current == PerformanceTier.HIGH
+    private fun isHigh(): Boolean = LocalPerformanceTier.current.allowsRichMotion
 
-    /** شاشة 60Hz: نرفع صلابة النوابض ~30% ونقصّر المدد ~20% فتصل الحركة لهدفها بإطارات أقل. */
+    /** مدة الإطار الواحد (ms) بحسب معدل التحديث الحالي: 60Hz=16.67، 90Hz=11.11، 120Hz=8.33. */
     @Composable
-    private fun snap(): Float = if (LocalRefreshRateHz.current < 80f) 1.3f else 1f
+    private fun frameMs(): Float {
+        val hz = LocalRefreshRateHz.current
+        return when {
+            hz >= 105f -> 1000f / 120f
+            hz >= 80f -> 1000f / 90f
+            else -> 1000f / 60f
+        }
+    }
 
+    /**
+     * يقرّب المدة لأقرب عدد صحيح من الإطارات على الشاشة الحالية فتبدأ الحركة وتنتهي على حدود إطار
+     * (بدل تقصيرها 20% على 60Hz كما كان). المدد لا تُقصَّر؛ فقط تُحاذى للإطار.
+     */
     @Composable
-    fun durationScale(): Float = if (LocalRefreshRateHz.current < 80f) 0.8f else 1f
+    fun alignMs(ms: Int): Int {
+        val f = frameMs()
+        val frames = Math.round(ms / f).coerceAtLeast(1)
+        return Math.round(frames * f)
+    }
 
     // ───────────────────────── الحركات التفاعلية الصغيرة ─────────────────────────
 
@@ -528,39 +629,38 @@ object MotionSpecs {
     fun <T> quickSpring(): FiniteAnimationSpec<T> =
         if (isHigh()) spring<T>(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow * 2.2f * snap()
-        ) else tween<T>(100, easing = claudeEasing)
+            stiffness = Spring.StiffnessMediumLow * 2.2f
+        ) else tween<T>(fastMs, easing = claudeEasing)
 
     @Composable
     fun reorderSpring(): FiniteAnimationSpec<IntOffset> =
         if (isHigh()) spring<IntOffset>(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow * 1.6f * snap()
-        ) else tween<IntOffset>(150, easing = claudeEasing)
+            stiffness = Spring.StiffnessMediumLow * 1.6f
+        ) else tween<IntOffset>(fastMs, easing = claudeEasing)
 
     @Composable
     fun expandSpring(): FiniteAnimationSpec<IntSize> =
         if (isHigh()) spring<IntSize>(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow * snap()
-        ) else tween<IntSize>(125, easing = claudeEasing)
+            stiffness = Spring.StiffnessMediumLow
+        ) else tween<IntSize>(fastMs, easing = claudeEasing)
 
     @Composable
     fun listItemFadeOut(): FiniteAnimationSpec<Float> =
         tween<Float>(durationMillis = fadeMillis(), easing = claudeEasing)
 
     @Composable
-    fun fadeMillis(): Int = if (isHigh()) (140 * durationScale()).toInt() else 75
+    fun fadeMillis(): Int = if (isHigh()) alignMs(fastMs) else fastMs
 
     /** "Pop in" لكل ما يظهر فوق المحتوى (حوارات، أزرار عائمة، لافتات). */
     @Composable
     fun popInSpring(): FiniteAnimationSpec<Float> =
-        if (isHigh()) spring<Float>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium * snap())
-        else tween<Float>(125, easing = claudeEasing)
+        tween<Float>(if (isHigh()) alignMs(normalMs) else fastMs, easing = claudeEasing)
 
     @Composable
     fun <T> contentTween(): FiniteAnimationSpec<T> = tween(
-        durationMillis = if (isHigh()) (220 * durationScale()).toInt() else 100,
+        durationMillis = if (isHigh()) alignMs(normalMs) else fastMs,
         easing = claudeEasing
     )
 
@@ -569,24 +669,24 @@ object MotionSpecs {
     //  - LOW: تلاشٍ بسيط قصير فقط (بلا انزلاق ولا scale).
 
     @Composable
-    fun navMillis(): Int = if (isHigh()) 380 else 160
+    fun navMillis(): Int = if (isHigh()) alignMs(emphasizedMs) else fastMs
 
     /** دفع شاشة جديدة: أبطأ قليلاً ليُقرأ الدخول. */
     @Composable
-    fun navPushMillis(): Int = if (isHigh()) 340 else 160
+    fun navPushMillis(): Int = if (isHigh()) alignMs(emphasizedMs) else fastMs
 
     /** الرجوع: أسرع من الدفع (~18%) فيبدو أخف وأكثر استجابة. */
     @Composable
-    fun navPopMillis(): Int = if (isHigh()) 280 else 160
+    fun navPopMillis(): Int = if (isHigh()) alignMs(normalMs) else fastMs
 
     /** أقصى تعتيم على الشاشة المغطّاة أثناء الدفع (يُرسم بـ drawBehind بلا alpha على الشجرة). */
     const val navScrimAlpha = 0.10f
 
     @Composable
-    fun pagerMillis(): Int = if (isHigh()) 380 else 160
+    fun pagerMillis(): Int = if (isHigh()) alignMs(emphasizedMs) else fastMs
 
     @Composable
-    fun entranceMillis(): Int = if (isHigh()) (320 * durationScale()).toInt() else 150
+    fun entranceMillis(): Int = if (isHigh()) alignMs(emphasizedMs) else fastMs
 
     // ───────────────────────── انتقالات جاهزة ─────────────────────────
 
@@ -622,22 +722,21 @@ object MotionSpecs {
 
     /** ظهور/اختفاء طبقات كاملة فوق التطبيق (شاشات تعريف، قفل). */
     @Composable
-    fun overlayEnter(): EnterTransition = fadeIn(tween(if (isHigh()) 400 else 120, easing = claudeEasing))
+    fun overlayEnter(): EnterTransition = fadeIn(tween(if (isHigh()) alignMs(emphasizedMs) else fastMs, easing = claudeEasing))
 
     @Composable
-    fun overlayExit(): ExitTransition = fadeOut(tween(if (isHigh()) 300 else 100, easing = claudeEasing))
+    fun overlayExit(): ExitTransition = fadeOut(tween(if (isHigh()) alignMs(normalMs) else fastMs, easing = claudeEasing))
 
     /** عدسة الشريط السفلي: تتبع الإصبع وتستقر بلا ارتداد. */
     @Composable
     fun lensSpring(): FiniteAnimationSpec<Float> =
         if (isHigh()) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow * 1.6f)
-        else tween(150, easing = claudeEasing)
+        else tween(fastMs, easing = claudeEasing)
 
     /** ارتداد خفيف لأيقونات التفاعل (نجمة المهم). LOW: بلا ارتداد. */
     @Composable
     fun <T> bounceSpring(): FiniteAnimationSpec<T> =
-        if (isHigh()) spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
-        else tween(100, easing = claudeEasing)
+        tween(if (isHigh()) alignMs(normalMs) else fastMs, easing = claudeEasing)
 
     /** سحب/إفلات صف (كشف زر الحذف). يُستدعى داخل coroutine فلا يحتاج سياقاً composable. */
     fun swipeSettleSpring(): FiniteAnimationSpec<Float> =
@@ -646,14 +745,14 @@ object MotionSpecs {
     /** قائمة منبثقة: LOW ظهور فوري، HIGH نابض عند الفتح وtween عند الإغلاق. */
     fun menuProgressSpec(tier: PerformanceTier, opening: Boolean): FiniteAnimationSpec<Float> = when {
         tier == PerformanceTier.LOW -> androidx.compose.animation.core.snap()
-        opening -> spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
-        else -> tween(170, easing = standardEasing)
+        opening -> tween(normalMs, easing = claudeEasing)
+        else -> tween(fastMs, easing = standardEasing)
     }
 
     /** شاشات التعريف: دخول متدرّج، نابض الأيقونة، وعرض نقطة المؤشر. */
-    const val introMs = 520
-    const val introDotMs = 300
-    fun introPopSpring(): FiniteAnimationSpec<Float> = spring(dampingRatio = 0.55f, stiffness = 260f)
+    const val introMs = emphasizedMs
+    const val introDotMs = normalMs
+    fun introPopSpring(): FiniteAnimationSpec<Float> = tween(emphasizedMs, easing = claudeEasing)
 
     /** نبض نقطة التسجيل. */
     const val recPulseMs = 700
@@ -667,21 +766,25 @@ object MotionSpecs {
     /** تسليم الشاشة الكاملة (splash ← التطبيق، القفل ← التطبيق). */
     fun handoffTransition(tier: PerformanceTier): ContentTransform = when (tier) {
         PerformanceTier.LOW ->
-            fadeIn(tween(90, easing = claudeEasing)) togetherWith fadeOut(tween(90, easing = claudeEasing))
+            fadeIn(tween(fastMs, easing = claudeEasing)) togetherWith fadeOut(tween(fastMs, easing = claudeEasing))
+        PerformanceTier.MEDIUM ->
+            (fadeIn(tween(normalMs, easing = claudeEasing)) +
+                scaleIn(tween(normalMs, easing = claudeEasing), initialScale = 0.98f)) togetherWith
+                fadeOut(tween(normalMs, easing = claudeEasing))
         PerformanceTier.HIGH ->
-            (fadeIn(tween(360, easing = claudeEasing)) +
-                scaleIn(tween(360, easing = claudeEasing), initialScale = 0.96f)) togetherWith
-                (fadeOut(tween(260, easing = claudeEasing)) +
-                    scaleOut(tween(260, easing = claudeEasing), targetScale = 1.04f))
+            (fadeIn(tween(emphasizedMs, easing = claudeEasing)) +
+                scaleIn(tween(emphasizedMs, easing = claudeEasing), initialScale = 0.96f)) togetherWith
+                (fadeOut(tween(normalMs, easing = claudeEasing)) +
+                    scaleOut(tween(normalMs, easing = claudeEasing), targetScale = 1.04f))
     }
 
     // ───────────────────────── unified motion vocabulary ─────────────────────────
     // Every screen should pick from these names instead of hand-written tween(...) values.
     const val fastMs = 120
-    const val baseMs = 180
-    const val slowMs = 240
+    const val normalMs = 220
     const val emphasizedMs = 360
     const val breatheMs = 1100
+    const val burstMs = 950
     const val cardStaggerMs = 30L
     const val cardStaggerCount = 6
 
@@ -707,7 +810,7 @@ object MotionSpecs {
 
     @Composable
     fun <T> exitSpec(): FiniteAnimationSpec<T> = tween(
-        durationMillis = if (isHigh()) (160 * durationScale()).toInt() else 75,
+        durationMillis = if (isHigh()) alignMs(fastMs) else fastMs,
         easing = standardEasing
     )
 
@@ -773,7 +876,7 @@ fun InteractionSource.collectDelayedPressedAsState(delayMs: Long = 60L): State<B
  */
 @Composable
 fun Modifier.sheenSweep(): Modifier {
-    if (LocalPerformanceTier.current != PerformanceTier.HIGH || MotionSpecs.reduceMotion()) return this
+    if (!LocalPerformanceTier.current.allowsHeavyEffects || MotionSpecs.reduceMotion()) return this
     val t = rememberInfiniteTransition(label = "sheenSweep")
     val phase = t.animateFloat(
         initialValue = 0f,
@@ -803,7 +906,7 @@ fun Modifier.sheenSweep(): Modifier {
 /** هالة لونية ناعمة خلف الزر العائم (تتجاوز حدوده قليلاً) — ثابتة بلا حركة. */
 @Composable
 fun Modifier.glowBehind(color: Color): Modifier {
-    if (LocalPerformanceTier.current != PerformanceTier.HIGH) return this
+    if (!LocalPerformanceTier.current.allowsHeavyEffects) return this
     return this.drawBehind {
         val r = size.minDimension * 0.85f
         drawCircle(
@@ -868,7 +971,7 @@ fun Modifier.listItemEntrance(index: Int, maxAnimated: Int = MAX_ANIMATED_INDEX)
     //  - LOW: أول 4 صفوف فقط وتلاشٍ (alpha) فقط بمدة 150ms (6 إطارات @40Hz) — بلا إزاحة ولا تكبير.
     //  - HIGH: أول 12 صفاً، تلاشٍ + صعود 22dp + تكبير 0.94→1 (حركة غنية).
     val maxIndex = minOf(maxAnimated, if (tier == PerformanceTier.LOW) 3 else MAX_ANIMATED_INDEX)
-    val slowDisplay = LocalRefreshRateHz.current < 61f && tier != PerformanceTier.HIGH
+    val slowDisplay = LocalRefreshRateHz.current < 61f && tier == PerformanceTier.LOW
     val reduce = MotionSpecs.reduceMotion() || slowDisplay
     val played = rememberSaveable { mutableStateOf(false) }
     // تُحسب مرة واحدة عند دخول هذا الصف التركيب (لا تتغير بعدها) — وهذا ما
@@ -896,11 +999,10 @@ fun Modifier.listItemEntrance(index: Int, maxAnimated: Int = MAX_ANIMATED_INDEX)
         // القراءة هنا داخل كتلة graphicsLayer (مرحلة الرسم) — لا إعادة تركيب.
         val p = progress.value
         alpha = p
-        // LOW: بلا طبقة خارج الشاشة (offscreen buffer) لتلاشي الصف — يُطبَّق الشفاف على كل رسمة.
-        if (tier != PerformanceTier.HIGH) {
-            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-        }
-        if (tier == PerformanceTier.HIGH) {
+        // كل المستويات: بلا طبقة خارج الشاشة (offscreen buffer) لتلاشي الصف — الشفافية تُطبَّق على كل رسمة
+        // (يتجنب Buffer كاملاً لكل صف أثناء الحركة).
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+        if (tier.allowsRichMotion) {
             translationY = (1f - p) * 22.dp.toPx()
             val sc = 0.94f + 0.06f * p
             scaleX = sc

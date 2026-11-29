@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.performance.PerformanceTier
+import com.shopmanager.app.data.performance.allowsRichMotion
 import com.shopmanager.app.ui.theme.ClaudeOrangeDark
 import kotlin.math.PI
 import kotlin.math.abs
@@ -55,13 +56,16 @@ enum class LogoMotion { NONE, ONCE, LOOP }
 
 fun logoMotionFor(tier: PerformanceTier): LogoMotion = when (tier) {
     PerformanceTier.LOW -> LogoMotion.NONE
+    PerformanceTier.MEDIUM -> LogoMotion.ONCE
     PerformanceTier.HIGH -> LogoMotion.LOOP
 }
 
 /** LOOP فقط حين المستوى HIGH والـ lifecycle ≥ STARTED؛ وإلا يبقى الرسم ثابتاً. */
 @Composable
 fun rememberLogoMotion(): LogoMotion =
-    if (com.shopmanager.app.data.performance.rememberInfiniteAnimationsAllowed()) LogoMotion.LOOP else LogoMotion.NONE
+    if (com.shopmanager.app.data.performance.rememberInfiniteAnimationsAllowed()) LogoMotion.LOOP
+    else if (com.shopmanager.app.data.performance.LocalPerformanceTier.current.allowsRichMotion) LogoMotion.ONCE
+    else LogoMotion.NONE
 
 private val ClaudeRay = ClaudeOrangeDark
 private val DevTop = Color(0xFF3B4A9E)
@@ -72,7 +76,7 @@ private const val TWO_PI = (2.0 * PI).toFloat()
 
 /** تقدّم حركة دخول من 0 إلى 1 (يبدأ مكتملاً إذا لا حركة). */
 @Composable
-private fun rememberEntrance(motion: LogoMotion, millis: Int = 900): Animatable<Float, *> {
+private fun rememberEntrance(motion: LogoMotion, millis: Int = com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs): Animatable<Float, *> {
     val a = remember { Animatable(if (motion == LogoMotion.NONE) 1f else 0f) }
     LaunchedEffect(motion) {
         if (motion == LogoMotion.NONE) a.snapTo(1f) else a.animateTo(1f, tween(millis, easing = FastOutSlowInEasing))
@@ -146,7 +150,7 @@ fun DeveloperLogo(modifier: Modifier = Modifier, size: Dp = 104.dp, motion: Logo
     val pop = remember { Animatable(if (motion == LogoMotion.NONE) 1f else 0.6f) }
     LaunchedEffect(motion) {
         if (motion == LogoMotion.NONE) pop.snapTo(1f)
-        else pop.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow))
+        else pop.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.emphasizedMs, easing = com.shopmanager.app.data.performance.MotionSpecs.claudeEasing))
     }
     val inf = if (motion == LogoMotion.LOOP) rememberInfiniteTransition(label = "dev") else null
     val floatY = inf?.animateFloat(-3f, 3f, infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "float")
