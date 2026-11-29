@@ -142,3 +142,8 @@
 - item 7 voice: SilenceDetector (adaptive, 500ms calibration, +4dB margin) + VoiceLevel in SystemSpeechEngine (no-speech stop skips the retry); EngineSink.onLevel(level, peak); Listening(partial, level, peak); LevelMeter bars in StatusCard; LargeAmountPolicy guard in AssistantViewModel.process for spoken financial amounts (3x typical / 1M absolute -> confirm card with reason)
 - tests added (src/test/.../assistant/engine): CorrectionLearnerTest HabitSuggestionsTest QuantityPhrasesTest WarmupTest SilenceDetectorTest VoiceLevelTest LargeAmountPolicyTest
 - nothing compiled or run here (no kotlinc/gradle/network); tests were hand-traced only. QuantityPhrasesTest depends on canonicalToken output for ارباع/ثلاث/تلات which was assumed, not run
+
+## ci fix: AppPerformance.kt UNINITIALIZED_VARIABLE
+- cause: `const val introMs = emphasizedMs` / `introDotMs = normalMs` (lines ~753-754) referenced consts declared later in the same object (lines ~784-785); Kotlin reports "Variable must be initialized"
+- change: introMs = 360 and introDotMs = 220 as literals (must match emphasizedMs / normalMs); only file touched besides this one
+- not compiled here: verify via ci (the failing step was :app:compileDebugKotlin, so my assistant changes have not been compiled by CI yet either)
