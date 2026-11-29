@@ -502,6 +502,20 @@ internal fun ShopManagerApp(
         // integrated motion system instead of a one-off for this screen.
         val pushScaleSpec: FiniteAnimationSpec<Float> = tween(pushMs, easing = MotionSpecs.claudeEasing)
         val reduceNav = MotionSpecs.reduceMotion()
+        val backEnter: () -> EnterTransition = {
+            when {
+                reduceNav -> EnterTransition.None
+                isLowTier -> EnterTransition.None
+                else -> slideInHorizontally(popSlideSpec) { fullWidth -> -dirSign * fullWidth * 3 / 10 }
+            }
+        }
+        val backExit: () -> ExitTransition = {
+            when {
+                reduceNav -> ExitTransition.None
+                isLowTier -> fadeOut(popFadeSpec)
+                else -> slideOutHorizontally(popSlideSpec) { fullWidth -> dirSign * fullWidth }
+            }
+        }
         CompositionLocalProvider(
             LocalFloatingBottomNavHeight provides if (pillVisible) floatingNavHeight else 0.dp,
             LocalTabScrollToTop provides tabScrollTop,
@@ -554,21 +568,10 @@ internal fun ShopManagerApp(
                         scaleOut(pushScaleSpec, targetScale = 0.94f)
                 }
             },
-            popEnterTransition = {
-                when {
-                    reduceNav -> EnterTransition.None
-                    isLowTier -> EnterTransition.None
-                    else -> slideInHorizontally(popSlideSpec) { fullWidth -> -dirSign * fullWidth / 12 }
-                }
-            },
-            popExitTransition = {
-                when {
-                    reduceNav -> ExitTransition.None
-                    isLowTier -> fadeOut(popFadeSpec)
-                    else -> slideOutHorizontally(popSlideSpec) { fullWidth -> dirSign * fullWidth / 4 } +
-                        fadeOut(popFadeSpec)
-                }
-            }
+            popEnterTransition = { backEnter() },
+            popExitTransition = { backExit() },
+            predictivePopEnterTransition = { backEnter() },
+            predictivePopExitTransition = { backExit() }
         ) {
             screen(navController, ROUTE_MAIN_PAGER) {
                 CompositionLocalProvider(LocalNavAnimatedScope provides this@screen) {
