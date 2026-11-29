@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.common
 
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 
 import androidx.compose.animation.AnimatedVisibility
@@ -65,7 +66,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.shopmanager.app.ui.theme.LocalSemanticColors
@@ -325,13 +325,12 @@ private val BadgeRed = Color(0xFFFF3B30)
 /**
  * شريط تنقل بأسلوب iOS:
  * - تبويبات متساوية العرض، أيقونة فوق تسمية 10sp؛ Outlined عند عدم التحديد وFilled عند التحديد.
- * - "عدسة" زجاجية منزلقة خلف التبويب المحدد (graphicsLayer translationX، تراعي RTL): نابض في HIGH
+ * - "عدسة" منزلقة خلف التبويب المحدد (graphicsLayer translationX، تراعي RTL): نابض في HIGH
  *   وtween 150ms في LOW. السحب الأفقي على الشريط يبدّل التبويب والعدسة تتبع الإصبع.
- * - خلفية ضبابية عبر [BlurBackdrop] حين يكون [blurEnabled]، وإلا طبقة شبه شفافة بإضاءة علوية؛ حد 0.5dp بلا ظل.
  * - أيقونة تتصغر 0.88 عند الضغط وتكبر 1.06 عند التحديد (غير LOW)، واهتزاز عند تغيّر التبويب.
  * - شارات حمراء ([badges]: رقم الصفحة ← العدد).
  * - الضغط على التبويب المحدد ينادي [onReselect] (للعودة لأعلى القائمة).
- * - [quickAction] زر زجاجي دائري بجانب الكبسولة وبنفس ارتفاعها.
+ * - [quickAction] زر دائري بجانب الكبسولة وبنفس ارتفاعها.
  * - [hidden]: ينزلق الشريط خارج الشاشة (كل المستويات) دون تغيير حجمه في التخطيط.
  */
 @Composable
@@ -386,30 +385,7 @@ fun AppBottomBar(
 
 @Composable
 private fun GlassBackground(shape: androidx.compose.ui.graphics.Shape, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    Box(modifier.clip(shape)) {
-        if (blurEnabled()) {
-            BlurBackdrop(Modifier.matchParentSize(), tint = cs.surfaceContainerHigh.copy(alpha = 0.55f))
-        } else {
-            // بلا blur: طبقة شبه شفافة + إضاءة علوية ثابتة + حد رفيع (رسم ثابت بلا كلفة حركة).
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(cs.surfaceContainerHigh.copy(alpha = 0.86f))
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = 0.14f),
-                            0.5f to Color.Transparent
-                        )
-                    )
-                    .border(
-                        BarHairline,
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.36f), Color.Transparent)),
-                        shape
-                    )
-            )
-        }
-    }
+    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh))
 }
 
 @Composable
@@ -498,11 +474,7 @@ private fun BottomCapsule(
                     transformOrigin = TransformOrigin(if (stretchDirection.floatValue > 0f) 0f else 1f, 0.5f)
                 }
                 .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.20f), accent.copy(alpha = 0.16f))
-                    )
-                )
+                .background(accent.copy(alpha = 0.16f).compositeOver(cs.surfaceContainerHigh))
                 .border(BarHairline, accent.copy(alpha = 0.35f), CircleShape)
         )
 

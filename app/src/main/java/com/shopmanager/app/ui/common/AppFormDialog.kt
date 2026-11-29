@@ -29,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import com.shopmanager.app.ui.common.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,17 +40,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import android.view.WindowManager
 import com.shopmanager.app.data.performance.MotionSpecs
 
 @Composable
@@ -74,15 +69,6 @@ fun AppFormDialog(
     ) {
         var visible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { visible = true }
-        val dialogView = LocalView.current
-        val blurOn = blurEnabled()
-        SideEffect {
-            val window = (dialogView.parent as? DialogWindowProvider)?.window
-            if (window != null && blurOn) {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                window.setDimAmount(0f)
-            }
-        }
         val scale by animateFloatAsState(
             targetValue = if (visible) 1f else 0.9f,
             animationSpec = MotionSpecs.popInSpring(),
@@ -100,12 +86,6 @@ fun AppFormDialog(
         val tileColor by animateColorAsState(targetValue = emphasis, label = "formDialogTile")
 
         Box(Modifier.fillMaxSize()) {
-            if (blurOn) {
-                BlurBackdrop(
-                    Modifier.fillMaxSize(),
-                    tint = if (cs.background.luminance() < 0.5f) Color.Black.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.34f)
-                )
-            }
             Box(
                 Modifier
                     .fillMaxSize()

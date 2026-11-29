@@ -501,7 +501,6 @@ internal fun ShopManagerApp(
         // popInSpring/quickSpring), which is what makes it read as one
         // integrated motion system instead of a one-off for this screen.
         val pushScaleSpec: FiniteAnimationSpec<Float> = tween(pushMs, easing = MotionSpecs.claudeEasing)
-        val popScaleSpec: FiniteAnimationSpec<Float> = tween(popMs, easing = MotionSpecs.claudeEasing)
         val reduceNav = MotionSpecs.reduceMotion()
         CompositionLocalProvider(
             LocalFloatingBottomNavHeight provides if (pillVisible) floatingNavHeight else 0.dp,
@@ -535,8 +534,6 @@ internal fun ShopManagerApp(
             // وزر الرجوع يشغّلان نفس الانتقال تماماً (عكس حركة الدخول):
             //  - دفع (enter/exit): الشاشة الجديدة تنزلق بكامل العرض من اليمين، والشاشة
             //    المغطّاة تنزلق ثلث عرضها لليسار وتُصغَّر إلى 94% (انظر pushScaleSpec).
-            //  - سحب (popEnter/popExit): العكس تماماً بنفس pushSlideSpec/pushScaleSpec
-            //    (المدة والمنحنى نفسهما، فتتطابق السرعة وليس الاتجاه فقط).
             // مستويان (انظر MotionSpecs.navMillis):
             //  - LOW: تلاشٍ متقاطع قصير فقط، بلا انزلاق ولا scale.
             //  - HIGH: انزلاق + تصغير الشاشة المغطّاة إلى 94% (أغنى عمق بصري).
@@ -561,15 +558,15 @@ internal fun ShopManagerApp(
                 when {
                     reduceNav -> EnterTransition.None
                     isLowTier -> EnterTransition.None
-                    else -> slideInHorizontally(popSlideSpec) { fullWidth -> -dirSign * fullWidth * 3 / 10 } +
-                        scaleIn(popScaleSpec, initialScale = 0.94f)
+                    else -> slideInHorizontally(popSlideSpec) { fullWidth -> -dirSign * fullWidth / 12 }
                 }
             },
             popExitTransition = {
                 when {
                     reduceNav -> ExitTransition.None
                     isLowTier -> fadeOut(popFadeSpec)
-                    else -> slideOutHorizontally(popSlideSpec) { fullWidth -> dirSign * fullWidth }
+                    else -> slideOutHorizontally(popSlideSpec) { fullWidth -> dirSign * fullWidth / 4 } +
+                        fadeOut(popFadeSpec)
                 }
             }
         ) {

@@ -56,33 +56,13 @@ fun AppSheet(
     )
     val scope = rememberCoroutineScope()
     val close: () -> Unit = { scope.launch { state.hide() }.invokeOnCompletion { onDismiss() } }
-    val glass = blurEnabled()
     ModalBottomSheet(
         onDismissRequest = { if (dismissible) onDismiss() },
         sheetState = state,
-        dragHandle = {
-            Box(Modifier.fillMaxWidth()) {
-                if (glass) {
-                    BlurBackdrop(
-                        Modifier.matchParentSize(),
-                        tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.74f),
-                        radius = 16f
-                    )
-                }
-                BottomSheetDefaults.DragHandle(Modifier.align(Alignment.Center))
-            }
-        },
-        containerColor = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Box(Modifier.fillMaxWidth()) {
-        if (glass) {
-            BlurBackdrop(
-                Modifier.matchParentSize(),
-                tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.74f),
-                radius = 16f
-            )
-        }
         Column(
             Modifier
                 .fillMaxWidth()

@@ -30,8 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -45,10 +43,7 @@ import com.shopmanager.app.data.performance.MotionSpecs
 import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.performance.PerformanceTier
 import android.os.Build
-import android.view.WindowManager
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
 
 /**
  * Replacement for [androidx.compose.material3.AlertDialog], kept with the
@@ -90,15 +85,6 @@ fun GlassAlertDialog(
         // Springy pop-in instead of Dialog's default hard cut.
         var visible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { visible = true }
-        val dialogView = LocalView.current
-        val blurOn = blurEnabled()
-        SideEffect {
-            val window = (dialogView.parent as? DialogWindowProvider)?.window
-            if (window != null && blurOn) {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                window.setDimAmount(0f)
-            }
-        }
         val scale by animateFloatAsState(
             targetValue = if (visible) 1f else 0.86f,
             animationSpec = MotionSpecs.popInSpring(),
@@ -127,12 +113,6 @@ fun GlassAlertDialog(
         // scroll keeps the incoming min height, so the card stays centered
         // when there's room.
         Box(Modifier.fillMaxSize()) {
-        if (blurOn) {
-            BlurBackdrop(
-                Modifier.fillMaxSize(),
-                tint = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color.Black.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.34f)
-            )
-        }
         Box(
             Modifier
                 .fillMaxSize()

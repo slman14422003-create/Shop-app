@@ -93,9 +93,8 @@ fun AppMenuPopup(
 
     val transition = updateTransition(state, label = "menuPopup")
     val tier = LocalPerformanceTier.current
-    // الأداء العالي: انبثاق نابض + بلور؛ المنخفض: ظهور فوري.
+    // الأداء العالي: انبثاق نابض ؛ المنخفض: ظهور فوري.
     val rich = tier.allowsRichMotion
-    val glass = rich && blurEnabled(strongOnly = true)
     val progress = transition.animateFloat(
         transitionSpec = {
             MotionSpecs.menuProgressSpec(tier, opening = targetState)
@@ -123,18 +122,11 @@ fun AppMenuPopup(
                     transformOrigin = TransformOrigin(0f, 0f)
                 },
             shape = shape,
-            color = if (glass) Color.Transparent else cs.surfaceContainerHigh,
+            color = cs.surfaceContainerHigh,
             shadowElevation = if (tier == PerformanceTier.LOW) 0.dp else 12.dp,
             border = if (tier == PerformanceTier.LOW) BorderStroke(0.5.dp, cs.outlineVariant) else null
         ) {
             Box {
-            if (glass) {
-                BlurBackdrop(
-                    Modifier.matchParentSize().clip(shape),
-                    tint = cs.surfaceContainerHigh.copy(alpha = 0.62f),
-                    radius = 14f
-                )
-            }
             Column(Modifier.clip(shape)) {
                 menuEntries.forEachIndexed { index, e ->
                     if (index > 0) HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.6f))

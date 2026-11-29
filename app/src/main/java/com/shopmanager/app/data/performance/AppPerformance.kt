@@ -716,7 +716,7 @@ object MotionSpecs {
     fun panelExit(dir: Int): ExitTransition {
         val ms = navPopMillis()
         return if (!isHigh()) fadeOut(tween(ms, easing = claudeEasing))
-        else androidx.compose.animation.slideOutHorizontally(tween(ms, easing = claudeEasing)) { dir * it } +
+        else androidx.compose.animation.slideOutHorizontally(tween(ms, easing = claudeEasing)) { dir * it / 4 } +
             fadeOut(tween(ms, easing = claudeEasing))
     }
 

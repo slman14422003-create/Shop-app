@@ -1,9 +1,5 @@
 package com.shopmanager.app.ui.common
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.graphics.drawable.ColorDrawable
 import android.view.WindowManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -41,11 +37,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -56,17 +50,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import com.shopmanager.app.MainActivity
-import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.performance.MotionSpecs
-import com.shopmanager.app.data.performance.PerformanceTier
-import eightbitlab.com.blurview.BlurTarget
-import eightbitlab.com.blurview.BlurView
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -78,61 +66,6 @@ class BlurMenuAction(
     val onClick: () -> Unit
 )
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
-@Composable
-private fun BlurLayer(
-    target: BlurTarget,
-    radius: Float,
-    scale: Float,
-    noise: Boolean,
-    tint: Color,
-    backdrop: Color,
-    modifier: Modifier = Modifier
-) {
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            BlurView(ctx).apply {
-                val clear = ColorDrawable(backdrop.toArgb())
-                clear.setBounds(0, 0, max(target.width, 1), max(target.height, 1))
-                setupWith(target, scale, noise)
-                    .setBlurRadius(radius)
-                    .setFrameClearDrawable(clear)
-                    .setOverlayColor(tint.toArgb())
-            }
-        },
-        update = { it.setOverlayColor(tint.toArgb()) }
-    )
-}
-
-@Composable
-fun blurEnabled(@Suppress("UNUSED_PARAMETER") strongOnly: Boolean = false): Boolean {
-    val tier = LocalPerformanceTier.current
-    val heavy = com.shopmanager.app.data.performance.LocalHeavyFx.current
-    val target = (LocalContext.current.findActivity() as? MainActivity)?.blurTarget
-    return target != null && tier == PerformanceTier.HIGH && heavy
-}
-
-@Composable
-fun BlurBackdrop(modifier: Modifier, tint: Color, radius: Float? = null) {
-    val target = (LocalContext.current.findActivity() as? MainActivity)?.blurTarget ?: return
-    val strong = true
-    BlurLayer(
-        target = target,
-        radius = radius ?: if (strong) 9f else 5f,
-        scale = if (strong) 3f else 6f,
-        noise = strong,
-        tint = tint,
-        backdrop = MaterialTheme.colorScheme.background,
-        modifier = modifier
-    )
-}
-
 @Composable
 fun BlurContextMenu(
     anchor: Rect,
@@ -143,14 +76,7 @@ fun BlurContextMenu(
     onReact: (String) -> Unit = {},
     preview: @Composable () -> Unit
 ) {
-    val context = LocalContext.current
-    val tier = LocalPerformanceTier.current
-    val heavy = com.shopmanager.app.data.performance.LocalHeavyFx.current
-    val target = (context.findActivity() as? MainActivity)?.blurTarget
-    val strong = target != null && tier == PerformanceTier.HIGH && heavy
-    val normal = false
     val scheme = MaterialTheme.colorScheme
-    val dark = scheme.background.luminance() < 0.5f
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -172,9 +98,7 @@ fun BlurContextMenu(
         label = "blurMenuFade"
     )
 
-    val backdropTint = if (dark) Color.Black.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.40f)
-    val scrim = if (dark) Color.Black.copy(alpha = 0.62f) else Color.Black.copy(alpha = 0.32f)
-    val glassTint = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.70f else 0.78f)
+    val scrim = if (scheme.background.luminance() < 0.5f) Color.Black.copy(alpha = 0.62f) else Color.Black.copy(alpha = 0.32f)
     val menuShape = RoundedCornerShape(22.dp)
     val menuWidth = 236.dp
     val itemHeight = 56.dp
@@ -207,19 +131,7 @@ fun BlurContextMenu(
                 }
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade }) {
-                if (target != null && (strong || normal)) {
-                    BlurLayer(
-                        target = target,
-                        radius = if (strong) 9f else 5f,
-                        scale = if (strong) 3f else 6f,
-                        noise = strong,
-                        tint = backdropTint,
-                        backdrop = scheme.background,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(Modifier.fillMaxSize().background(scrim))
-                }
+                Box(Modifier.fillMaxSize().background(scrim))
             }
 
             Box(
@@ -269,19 +181,8 @@ fun BlurContextMenu(
                             }
                             .shadow(20.dp, RoundedCornerShape(27.dp), clip = false)
                             .clip(RoundedCornerShape(27.dp))
-                            .background(if (strong) Color.Transparent else scheme.surfaceContainerHigh)
+                            .background(scheme.surfaceContainerHigh)
                     ) {
-                        if (strong && target != null) {
-                            BlurLayer(
-                                target = target,
-                                radius = 16f,
-                                scale = 4f,
-                                noise = true,
-                                tint = glassTint,
-                                backdrop = scheme.background,
-                                modifier = Modifier.matchParentSize()
-                            )
-                        }
                         Row(
                             Modifier.fillMaxSize().padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -338,19 +239,8 @@ fun BlurContextMenu(
                         }
                         .shadow(24.dp, menuShape, clip = false)
                         .clip(menuShape)
-                        .background(if (strong) Color.Transparent else scheme.surfaceContainerHigh)
+                        .background(scheme.surfaceContainerHigh)
                 ) {
-                    if (strong && target != null) {
-                        BlurLayer(
-                            target = target,
-                            radius = 16f,
-                            scale = 4f,
-                            noise = true,
-                            tint = glassTint,
-                            backdrop = scheme.background,
-                            modifier = Modifier.matchParentSize()
-                        )
-                    }
                     Column(Modifier.fillMaxWidth()) {
                         actions.forEachIndexed { index, action ->
                             if (index > 0) {
