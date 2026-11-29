@@ -750,8 +750,9 @@ object MotionSpecs {
     }
 
     /** شاشات التعريف: دخول متدرّج، نابض الأيقونة، وعرض نقطة المؤشر. */
-    const val introMs = emphasizedMs
-    const val introDotMs = normalMs
+    // قيم حرفية: الإشارة إلى const معرَّف لاحقاً في الكائن تفشل (UNINITIALIZED_VARIABLE). يجب أن تساوي emphasizedMs وnormalMs.
+    const val introMs = 360
+    const val introDotMs = 220
     fun introPopSpring(): FiniteAnimationSpec<Float> = tween(emphasizedMs, easing = claudeEasing)
 
     /** نبض نقطة التسجيل. */
