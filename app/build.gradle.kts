@@ -236,6 +236,14 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // يطبع رسالة الفشل كاملة في سجل CI بدل "AssertionError at line N" فقط.
+        unitTests.all { t ->
+            t.testLogging {
+                events("failed")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showStandardStreams = false
+            }
+        }
     }
 
     buildFeatures {
