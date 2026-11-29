@@ -147,3 +147,9 @@
 - cause: `const val introMs = emphasizedMs` / `introDotMs = normalMs` (lines ~753-754) referenced consts declared later in the same object (lines ~784-785); Kotlin reports "Variable must be initialized"
 - change: introMs = 360 and introDotMs = 220 as literals (must match emphasizedMs / normalMs); only file touched besides this one
 - not compiled here: verify via ci (the failing step was :app:compileDebugKotlin, so my assistant changes have not been compiled by CI yet either)
+
+## ci run 2: compile OK, 1 unit test failing
+- result: :app:compileDebugKotlin and compileDebugUnitTestKotlin passed; 132 tests, 1 failed: AssistantEngineTest.voice_fillers_glued_and_cleaned_text (AssertionError at line 439 = c.assertNone(), message not in log). The 7 new test classes of the items 3-7 task are not reported as failing
+- the 4 cases inside that test do not go through anything changed by items 3-7 (QuantityPhrases returns the list untouched without ارباع/fractions; parseQty change only affects a number before a fraction), so it is likely older than this work; tests were not run in CI since the "ci speed task"
+- change: app/build.gradle.kts testOptions now prints failed-test messages in full (testLogging FULL) so the next log shows which of the 4 cases fails
+- not fixed: need the failure message from the next CI log or the test report
