@@ -429,7 +429,7 @@ class AssistantEngineTest {
             assertTrue(!o.cleanedText.contains("معلم") && !o.cleanedText.contains("سمحت"))
         }
         c.case("split material rejoined") {
-            val sn = rich.copy(materials = rich.materials + KnownMaterial("كريسبي", 7_000.0))
+            val sn = rich.copy(materials = rich.materials + KnownMaterial("كريسبي", 7_000.0), version = rich.version + 1)
             val o = run("اضف كريس ب كيلو", s = sn)
             assertEquals(Intent.ADD_SHORTAGE, o.commands[0].intent)
             assertEquals("كريسبي", o.commands[0].materials[0].name)
