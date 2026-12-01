@@ -1,3 +1,6 @@
+## v1.0.1263 — 2026-12-01
+- Upload via GitHub Manager (1)
+
 ## v1.0.1261 — 2026-12-01
 - Upload via GitHub Manager (1)
 
