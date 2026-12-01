@@ -237,23 +237,23 @@ fun AssistantHomeScreen(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth().flashBorder(flashProgress, borderBase, borderFlash, 28.dp)
                 ) {
-                    Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                            Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) { Icon(Icons.Filled.AccountBalanceWallet, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)) }
-                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                             Text("إجمالي الديون", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(
                                 Modifier.graphicsLayer { scaleX = pulse.value; scaleY = pulse.value },
                                 verticalAlignment = Alignment.Bottom
                             ) {
-                                HomeCounter(debtTotal, debtTotalState.value != null, MaterialTheme.typography.headlineMedium)
-                                Text(" $cur", Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                HomeCounter(debtTotal, debtTotalState.value != null, MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp))
+                                Text(" $cur", Modifier.padding(bottom = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                             }
                         }
                         Box(
-                            Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 12.dp, vertical = 6.dp)
+                            Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
                                 "${Formatters.number(withDebt.size.toDouble())} عميل",
@@ -489,16 +489,19 @@ private fun HomeAction(label: String, icon: ImageVector, modifier: Modifier, pri
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = modifier.heightIn(min = 56.dp).then(
+        modifier = modifier.heightIn(min = 72.dp).then(
             if (rich) Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value } else Modifier
         ),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(22.dp),
         color = bg
     ) {
-        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(18.dp), tint = fg)
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), fontWeight = FontWeight.Bold, color = fg, maxLines = 1)
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        ) {
+            Icon(icon, null, Modifier.size(22.dp), tint = fg)
+            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = fg, maxLines = 1, softWrap = false)
         }
     }
 }

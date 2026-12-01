@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -65,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.shopmanager.app.data.performance.LocalPerformanceTier
@@ -78,7 +81,15 @@ val AppTopBarAvatarSize: Dp = AppMinTouchTarget - AppSpaceMd
 private val AppTopBarGlyphSize: Dp = AppSpace20 + AppSpace2
 private val AppTopBarTitleSize = 22.sp
 private val AppTopBarTitleLineHeight = 28.sp
-private const val LargeTitleScale = 1.27f
+private const val LargeTitleScale = 1.2f
+private val AppTopBarCorner = 28.dp
+
+private fun Modifier.fitScaledWidth(scale: () -> Float): Modifier = layout { measurable, constraints ->
+    val s = scale().coerceAtLeast(1f)
+    val maxW = if (constraints.hasBoundedWidth) (constraints.maxWidth / s).toInt() else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = maxW))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
 private const val SearchExpandMs = 150
 private const val SearchStartScale = 0.2f
 
@@ -294,7 +305,7 @@ fun AppTopBar(
         TopBarAction(Icons.Default.Search, search.openLabel, { search.onActiveChange(true) })
     } else null
     val allActions = listOfNotNull(searchAction) + actions
-    val limit = maxIcons.coerceAtLeast(2)
+    val limit = maxIcons.coerceIn(2, 3)
     val needsMore = menu.isNotEmpty() || allActions.size > limit
     val shown = if (needsMore) allActions.take(limit - 1) else allActions
     val overflow = if (needsMore) allActions.drop(limit - 1) else emptyList()
@@ -308,12 +319,12 @@ fun AppTopBar(
                 val offset = scroll?.offsetPx ?: 0f
                 val f = if (instant) (if (offset > 1f) 1f else 0f) else (offset / bgPx).coerceIn(0f, 1f)
                 if (f > 0f) {
-                    drawRect(surfaceColor.copy(alpha = f))
-                    val line = AppBorderWidth.toPx()
-                    drawRect(
-                        lineColor.copy(alpha = f),
-                        topLeft = Offset(0f, size.height - line),
-                        size = Size(size.width, line)
+                    val r = AppTopBarCorner.toPx()
+                    drawRoundRect(
+                        color = surfaceColor.copy(alpha = f),
+                        topLeft = Offset(0f, -r),
+                        size = Size(size.width, size.height + r),
+                        cornerRadius = CornerRadius(r, r)
                     )
                 }
             }
@@ -367,6 +378,14 @@ fun AppTopBar(
                             Text(
                                 isolateNumbers(title),
                                 modifier = titleModifier
+                                    .fitScaledWidth {
+                                        if (!large) 1f else {
+                                            val offset = scroll?.offsetPx ?: 0f
+                                            val f = if (instant) (if (offset > collapsePx / 2f) 1f else 0f)
+                                            else (offset / collapsePx).coerceIn(0f, 1f)
+                                            lerp(LargeTitleScale, 1f, f)
+                                        }
+                                    }
                                     .graphicsLayer {
                                         val s = if (!large) 1f else {
                                             val offset = scroll?.offsetPx ?: 0f
