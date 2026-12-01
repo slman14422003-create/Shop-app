@@ -7,6 +7,12 @@ import com.shopmanager.app.ui.common.TopBarSearch
 import com.shopmanager.app.ui.common.TopBarMenuItem
 import com.shopmanager.app.ui.common.rememberAppTopBarScroll
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.focus.onFocusChanged
+import com.shopmanager.app.data.performance.LocalPerformanceTier
+import com.shopmanager.app.data.performance.allowsRichMotion
+import kotlinx.coroutines.delay
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -291,10 +297,27 @@ private fun dayLabel(t: Long): String {
     }
 }
 
+private val InputHints = listOf(
+    "سجل على سامر 20 ألف",
+    "سدد أحمد 5000",
+    "كم على أحمد",
+    "ضيف نص كيلو هيل"
+)
+
 @Composable
 internal fun InputBar(value: String, onChange: (String) -> Unit, onSend: () -> Unit, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null) {
+    val rich = LocalPerformanceTier.current.allowsRichMotion
+    var focused by remember { mutableStateOf(false) }
+    var hintIndex by remember { mutableIntStateOf(0) }
+    val idle = !focused && value.isEmpty()
+    LaunchedEffect(idle) {
+        while (idle) {
+            delay(4000)
+            hintIndex = (hintIndex + 1) % InputHints.size
+        }
+    }
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -302,10 +325,13 @@ internal fun InputBar(value: String, onChange: (String) -> Unit, onSend: () -> U
         TextField(
             value = value,
             onValueChange = onChange,
-            modifier = Modifier.weight(1f),
-            placeholder = { Text("اكتب أمرك… مثال: سجل على سامر 20 ألف") },
+            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
+            placeholder = {
+                val hint = if (focused) "اكتب أمرك…" else InputHints[hintIndex]
+                if (rich) Crossfade(targetState = hint, label = "inputHint") { Text(it, maxLines = 1) } else Text(hint, maxLines = 1)
+            },
             shape = RoundedCornerShape(28.dp),
-            maxLines = 4,
+            maxLines = if (value.isEmpty()) 1 else 4,
             colors = TextFieldDefaults.colors(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
@@ -321,7 +347,7 @@ internal fun InputBar(value: String, onChange: (String) -> Unit, onSend: () -> U
             enabled = value.isNotBlank(),
             shape = CircleShape,
             color = if (value.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHighest,
-            modifier = Modifier.size(52.dp)
+            modifier = Modifier.size(48.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(

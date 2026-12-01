@@ -1140,4 +1140,7 @@ internal val EN_STRINGS: List<Pair<String, String>> = listOf(
     "و" to "and",
     "تم حذف" to "Deleted",
     "مواد" to "items",
+    "اكتب أمرك…" to "Type your command…",
+    "كم على أحمد" to "How much does Ahmad owe",
+    "ضيف نص كيلو هيل" to "Add half a kilo of cardamom",
 )

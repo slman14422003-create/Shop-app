@@ -651,6 +651,7 @@ internal fun ShopManagerApp(
                             onOpenNotes = { navController.safeNavigate(ROUTE_NOTES) },
                             onOpenPerson = { personId -> openPager(PAGE_DEBTS, animate = false); navController.safeNavigate("personDetail/$personId") },
                             onNewDebt = { quickAddRequest = QuickAddRequest(QuickAddMode.DEBT) },
+                            onPayDebt = { quickAddRequest = QuickAddRequest(QuickAddMode.PAY) },
                             onNewMaterial = { navController.safeNavigate(ROUTE_MATERIAL_CATALOG) }
                         ) } else DashboardScreen(
                             debtsViewModel = debtsViewModel,
