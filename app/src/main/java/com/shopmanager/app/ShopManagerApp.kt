@@ -250,9 +250,6 @@ internal fun ShopManagerApp(
     val isLowTierForPager = LocalPerformanceTier.current == PerformanceTier.LOW
     // alpha + scale معاً للصفحة كاملة مكلف: نحتفظ به لـ HIGH على شاشة 90Hz فصاعداً فقط؛
     // على 60Hz (وفي MEDIUM) تلاشٍ بسيط بلا طبقة خارج الشاشة.
-    val richPagerTransition = LocalPerformanceTier.current == PerformanceTier.HIGH &&
-        com.shopmanager.app.data.performance.LocalRefreshRateHz.current >= 80f
-    val fadePagerTransition = LocalPerformanceTier.current.allowsRichMotion && !richPagerTransition
     val pagerTabAnimationSpec: FiniteAnimationSpec<Float> =
         tween(MotionSpecs.pagerMillis().coerceAtLeast(150), easing = MotionSpecs.navEasing)
 
@@ -272,8 +269,8 @@ internal fun ShopManagerApp(
                 // انتقال بعيد (مثلاً الرئيسية ← الدردشة): نقفز إلى الصفحة المجاورة للهدف أولاً ثم
                 // ننزلق خطوة واحدة فقط، بدل المرور على كل الصفحات الوسيطة وتركيبها أثناء الحركة.
                 val from = pagerState.currentPage
-                if (kotlin.math.abs(page - from) > 2) {
-                    pagerState.scrollToPage(if (page > from) page - 2 else page + 2)
+                if (kotlin.math.abs(page - from) > 1) {
+                    pagerState.scrollToPage(if (page > from) page - 1 else page + 1)
                 }
                 pagerState.animateScrollToPage(page, animationSpec = pagerTabAnimationSpec)
             }
@@ -607,7 +604,7 @@ internal fun ShopManagerApp(
                     // عالافتراضي (0) لتفادي أي عبء compose/ذاكرة إضافي مو
                     // ضروري - نفس منطق "دعم الوضعين" اللي يحدد isLowTierForPager
                     // نفسها فوق.
-                    beyondViewportPageCount = 0,
+                    beyondViewportPageCount = if (isLowTierForPager) 0 else 1,
                     // REMOVED ("ميزة التنقل بين الشاشات الغيها"): no
                     // finger-drag between tabs anymore — see the class-level
                     // FIX/REMOVED comment above this composable() block.
@@ -630,15 +627,8 @@ internal fun ShopManagerApp(
                                     val off = kotlin.math.abs(signed).coerceIn(0f, 1f)
                                     val dir = pagerDir
                                     translationX = signed.coerceIn(-1f, 1f) * size.width * PagerParallax * dir
-                                    if (richPagerTransition) {
-                                        alpha = 1f - 0.45f * off
-                                        val sc = 1f - 0.07f * off
-                                        scaleX = sc
-                                        scaleY = sc
-                                    } else if (fadePagerTransition) {
-                                        alpha = 1f - 0.3f * off
-                                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                                    }
+                                    alpha = 1f - 0.25f * off
+                                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                                 }
                             }
                     ) {
