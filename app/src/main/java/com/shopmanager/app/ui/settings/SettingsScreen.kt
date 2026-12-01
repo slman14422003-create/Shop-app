@@ -1,5 +1,11 @@
 package com.shopmanager.app.ui.settings
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.TopBarAction
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.material.icons.outlined.Info
 import com.shopmanager.app.ui.common.tierAnimateItem
 import com.shopmanager.app.ui.common.AppSpace10
 import com.shopmanager.app.ui.common.AppSpace6
@@ -512,15 +518,18 @@ fun SettingsScreen(
         }
     }
 
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         // الـ Scaffold الخارجي (NavHost) يحجز أصلاً مساحة الحواف السفلية/الجانبية،
         // فلا نكرر الـ insets هنا؛ الشريط العلوي يعالج حافة شريط الحالة بنفسه.
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
-            SettingsTopBar(
+            AppTopBar(
                 title = "الإعدادات",
-                onBack = onBack,
-                onInfo = onOpenAbout
+                scroll = topBarScroll,
+                navigation = { AppTopBarBackButton(onBack) },
+                actions = listOf(TopBarAction(Icons.Outlined.Info, "حول التطبيق", onOpenAbout))
             )
         }
     ) { padding ->

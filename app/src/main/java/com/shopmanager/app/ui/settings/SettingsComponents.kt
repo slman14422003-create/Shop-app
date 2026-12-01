@@ -15,22 +15,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -306,40 +302,6 @@ internal fun SettingsFootnote(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-}
-
-/** الشريط العلوي: رجوع في البداية، عنوان سيريف في المنتصف، "i" في النهاية. */
-@Composable
-internal fun SettingsTopBar(title: String, onBack: () -> Unit, onInfo: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .height(64.dp)
-            .padding(horizontal = 6.dp)
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "رجوع",
-                tint = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Text(
-            title,
-            modifier = Modifier.align(Alignment.Center),
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp),
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        IconButton(onClick = onInfo, modifier = Modifier.align(Alignment.CenterEnd)) {
-            Icon(
-                Icons.Outlined.Info,
-                contentDescription = "حول التطبيق",
-                tint = MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
 }
 
 @Composable

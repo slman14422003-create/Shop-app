@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -42,6 +43,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -53,11 +57,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
+import com.shopmanager.app.data.materials.DeletedShortage
 import com.shopmanager.app.data.materials.Material
 import com.shopmanager.app.data.materials.MaterialCatalogItem
 import com.shopmanager.app.data.materials.PriceChange
@@ -104,6 +110,7 @@ private const val F_UNPRICED = 1
 private const val F_RECENT = 2
 private const val F_PERCENT = 4
 private const val F_SHORTAGE = 8
+private const val F_NOPERCENT = 16
 
 private const val ADJ_UP = 0
 private const val ADJ_DOWN = 1
@@ -314,7 +321,9 @@ internal fun PricesList(
     history: Map<String, List<PriceChange>>,
     search: String,
     profitPercents: Map<String, Double> = emptyMap(),
-    onSetProfit: (String, Double?) -> Unit = { _, _ -> }
+    onSetProfit: (String, Double?) -> Unit = { _, _ -> },
+    deletedShortages: Map<String, DeletedShortage> = emptyMap(),
+    onDismissDeleted: (String) -> Unit = {}
 ) {
     var subTab by rememberSaveable { mutableStateOf(1) }
     var mask by rememberSaveable { mutableStateOf(0) }
@@ -326,11 +335,21 @@ internal fun PricesList(
     val searching = search.isNotBlank()
     val now = remember(history) { System.currentTimeMillis() }
     val shortageByName = remember(materials) { materials.groupBy { it.name.trim() } }
-    val missing = remember(materials, catalogItems) {
+    val ghostNow = remember(deletedShortages, materials, prices) { System.currentTimeMillis() }
+    val ghosts = remember(deletedShortages, shortageByName, prices, ghostNow) {
+        deletedShortages.values.filter { d ->
+            !shortageByName.containsKey(d.name.trim()) && !d.isExpired(ghostNow) && prices.priceOf(d.name) != null
+        }
+    }
+    val ghostByName = remember(ghosts) { ghosts.associateBy { it.name.trim() } }
+    val missing = remember(materials, catalogItems, ghosts) {
         val catalogByName = catalogItems.associateBy { it.name.trim() }
-        materials
+        val live = materials
             .distinctBy { it.name.trim() }
             .map { m -> catalogByName[m.name.trim()] ?: MaterialCatalogItem(id = m.name, name = m.name) }
+        val liveNames = live.map { it.name.trim() }.toSet()
+        live + ghosts.filter { it.name.trim() !in liveNames }
+            .map { g -> MaterialCatalogItem(id = "del_" + g.name, name = g.name) }
     }
     val source = if (subTab == 0) missing else catalogItems
     val split = rememberSmartSearchSplit(source, search) { it.name }
@@ -340,14 +359,16 @@ internal fun PricesList(
         var b = 0
         var c = 0
         var d = 0
+        var e = 0
         for (i in source) {
             val key = i.name.trim()
             if (prices.priceOf(i.name) == null) a++
             if (PriceHistoryStore.isRecent(history[key]?.firstOrNull(), now)) b++
             if (profitPercents.containsKey(key)) c++
             if (shortageByName.containsKey(key)) d++
+            if (!profitPercents.containsKey(key)) e++
         }
-        listOf(a, b, c, d)
+        listOf(a, b, c, e, d)
     }
 
     val sections = remember(subTab, split, mask, prices, history, profitPercents, shortageByName, searching, now) {
@@ -357,6 +378,7 @@ internal fun PricesList(
             if (mask and F_RECENT != 0 && !PriceHistoryStore.isRecent(history[key]?.firstOrNull(), now)) return false
             if (mask and F_PERCENT != 0 && !profitPercents.containsKey(key)) return false
             if (mask and F_SHORTAGE != 0 && !shortageByName.containsKey(key)) return false
+            if (mask and F_NOPERCENT != 0 && profitPercents.containsKey(key)) return false
             return true
         }
 
@@ -394,6 +416,9 @@ internal fun PricesList(
         result
     }
     val visibleNames = remember(sections) { sections.flatMap { s -> s.items.map { it.name.trim() } } }
+    val inlineProfit = subTab == 1 && mask and F_NOPERCENT != 0
+    val pctRequesters = remember { HashMap<String, FocusRequester>() }
+    val requesterFor: (String) -> FocusRequester = { n -> pctRequesters.getOrPut(n.trim()) { FocusRequester() } }
 
     calcTarget?.let { target ->
         val base = draft.effective(target, prices)
@@ -463,7 +488,13 @@ internal fun PricesList(
                             mask = mask,
                             counts = counts,
                             selecting = selecting,
-                            onToggleMask = { bit -> mask = mask xor bit },
+                            onToggleMask = { bit ->
+                                mask = when (bit) {
+                                    F_NOPERCENT -> (mask and F_PERCENT.inv()) xor F_NOPERCENT
+                                    F_PERCENT -> (mask and F_NOPERCENT.inv()) xor F_PERCENT
+                                    else -> mask xor bit
+                                }
+                            },
                             onToggleSelecting = {
                                 if (selecting) draft.clearPicks()
                                 selecting = !selecting
@@ -513,7 +544,14 @@ internal fun PricesList(
                         draft = draft,
                         shortageByName = shortageByName,
                         selecting = selecting,
-                        onCalc = { calcTarget = it }
+                        onCalc = { calcTarget = it },
+                        inlineProfit = inlineProfit && !selecting,
+                        onSetProfit = onSetProfit,
+                        requesterFor = requesterFor,
+                        visibleNames = visibleNames,
+                        ghostByName = ghostByName,
+                        ghostNow = ghostNow,
+                        onDismissGhost = onDismissDeleted
                     )
                 }
             }
@@ -665,6 +703,7 @@ private val filterDefs = listOf(
     F_UNPRICED to "بدون سعر",
     F_RECENT to "تغيّر مؤخراً",
     F_PERCENT to "لها نسبة ربح",
+    F_NOPERCENT to "بدون نسبة ربح",
     F_SHORTAGE to "في النواقص"
 )
 
@@ -970,10 +1009,18 @@ private fun LazyListScope.priceRows(
     draft: PricesDraft,
     shortageByName: Map<String, List<Material>>,
     selecting: Boolean,
-    onCalc: (String) -> Unit
+    onCalc: (String) -> Unit,
+    inlineProfit: Boolean = false,
+    onSetProfit: (String, Double?) -> Unit = { _, _ -> },
+    requesterFor: (String) -> FocusRequester = { FocusRequester() },
+    visibleNames: List<String> = emptyList(),
+    ghostByName: Map<String, DeletedShortage> = emptyMap(),
+    ghostNow: Long = 0L,
+    onDismissGhost: (String) -> Unit = {}
 ) {
     val list = section.items
     itemsIndexed(list, key = { _, c -> section.key + c.id }, contentType = { _, _ -> "priceRow" }) { rowIndex, item ->
+        val focusManager = LocalFocusManager.current
         Box(Modifier.then(tierAnimateItem())) {
             PriceRow(
                 shape = groupedRowShape(rowIndex, list.lastIndex),
@@ -987,7 +1034,18 @@ private fun LazyListScope.priceRows(
                 now = now,
                 shortageRows = if (section.showShortage) shortageByName[item.name.trim()].orEmpty() else emptyList(),
                 selecting = selecting,
-                onCalc = { onCalc(item.name) }
+                onCalc = { onCalc(item.name) },
+                inlineProfit = inlineProfit,
+                onSaveProfit = { onSetProfit(item.name, it) },
+                pctRequester = if (inlineProfit) requesterFor(item.name) else null,
+                onPctNext = {
+                    val nextName = visibleNames.getOrNull(visibleNames.indexOf(item.name.trim()) + 1)
+                    val moved = nextName != null && runCatching { requesterFor(nextName).requestFocus() }.isSuccess
+                    if (!moved) focusManager.clearFocus()
+                },
+                ghost = if (item.id.startsWith("del_")) ghostByName[item.name.trim()] else null,
+                ghostNow = ghostNow,
+                onDismissGhost = { onDismissGhost(item.name) }
             )
         }
     }
@@ -1006,7 +1064,14 @@ internal fun PriceRow(
     now: Long,
     shortageRows: List<Material>,
     selecting: Boolean,
-    onCalc: () -> Unit
+    onCalc: () -> Unit,
+    inlineProfit: Boolean = false,
+    onSaveProfit: (Double) -> Unit = {},
+    pctRequester: FocusRequester? = null,
+    onPctNext: () -> Unit = {},
+    ghost: DeletedShortage? = null,
+    ghostNow: Long = 0L,
+    onDismissGhost: () -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val semantic = LocalSemanticColors.current
@@ -1065,6 +1130,7 @@ internal fun PriceRow(
         color = rowColor,
         onClick = if (selecting) ({ draft.toggle(item.name) }) else null
     ) {
+        Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = AppSpaceMd, vertical = AppSpace6),
             verticalAlignment = Alignment.CenterVertically
@@ -1095,6 +1161,32 @@ internal fun PriceRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (ghost != null) {
+                    val status = if (ghost.pinned) "محذوفة من النواقص · السعر ثابت"
+                    else "محذوفة من النواقص · تُزال بعد ${Math.ceil(ghost.msLeft(ghostNow) / 3_600_000.0).toInt().coerceAtLeast(1)} ساعة"
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            status,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(Modifier.width(AppSpaceSm))
+                        Text(
+                            "إزالة",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.error,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = onDismissGhost)
+                                .padding(horizontal = AppSpaceSm, vertical = 2.dp)
+                        )
+                    }
+                }
                 if (shortageRows.isNotEmpty()) {
                     val qty = shortageRows.joinToString(" + ") { it.quantityLabel() }
                     val total = if (effective == null) null
@@ -1184,6 +1276,94 @@ internal fun PriceRow(
                 }
             )
         }
+        if (inlineProfit) {
+            InlineProfitField(
+                basePrice = effective,
+                currency = currency,
+                requester = pctRequester,
+                onSave = onSaveProfit,
+                onNext = onPctNext
+            )
+        }
+        }
+    }
+}
+
+@Composable
+private fun InlineProfitField(
+    basePrice: Double?,
+    currency: String,
+    requester: FocusRequester?,
+    onSave: (Double) -> Unit,
+    onNext: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var text by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(false) }
+    val percent = text.toPercentOrNull()
+    val enabled = basePrice != null
+
+    fun commit(): Boolean {
+        if (saved || !enabled || percent == null) return false
+        saved = true
+        onSave(percent)
+        return true
+    }
+
+    Row(
+        Modifier.fillMaxWidth().padding(start = AppSpaceMd, end = AppSpaceMd, bottom = AppSpace6),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BasicTextField(
+            value = text,
+            onValueChange = { v -> text = v.filter { c -> c.isDigit() || c == '.' || c == ',' || c == '٫' } },
+            modifier = Modifier
+                .width(120.dp)
+                .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
+                .onFocusChanged { st -> if (!st.isFocused) commit() },
+            enabled = enabled,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface, fontWeight = FontWeight.Medium),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = {
+                commit()
+                onNext()
+            }),
+            cursorBrush = SolidColor(cs.onSurface),
+            decorationBox = { inner ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(cs.surfaceContainerHighest)
+                        .padding(horizontal = AppSpaceMd),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (text.isEmpty()) {
+                            Text("نسبة الربح", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant.copy(alpha = 0.8f))
+                        }
+                        inner()
+                    }
+                    Text("%", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                }
+            }
+        )
+        Spacer(Modifier.width(AppSpaceMd))
+        val hint = when {
+            basePrice == null -> "أدخل السعر أولاً"
+            percent != null -> "سعر البيع: ${Formatters.number(basePrice + basePrice * percent / 100.0)} $currency"
+            else -> "اكتب النسبة ثم اضغط التالي"
+        }
+        Text(
+            hint,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (percent != null && basePrice != null) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (percent != null && basePrice != null) cs.onSurface else cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

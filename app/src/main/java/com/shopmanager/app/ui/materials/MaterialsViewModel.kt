@@ -2,6 +2,8 @@ package com.shopmanager.app.ui.materials
 
 import com.shopmanager.app.data.history.WriteErrorLog
 import com.shopmanager.app.data.materials.level
+import com.shopmanager.app.data.materials.DeletedShortage
+import com.shopmanager.app.data.materials.priceOf
 import com.shopmanager.app.data.retryOnError
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
@@ -130,7 +132,16 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         .retryOnError { }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    /** مواد ناقصة محذوفة ما زال سعرها ظاهراً في تبويب "الناقصة" (24 ساعة أو حتى يُعدَّل السعر). */
+    val deletedShortages: StateFlow<Map<String, DeletedShortage>> = repo.listenDeletedShortages()
+        .distinctUntilChanged()
+        .retryOnError { }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            try { repo.purgeExpiredDeletedShortages() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+        }
         viewModelScope.launch(LearningHub.io) {
             finderStore.preload()
             usage.preload()
@@ -377,6 +388,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 // same device about the material it just added.
                 val newId = repo.addMaterial(name, quantity, unit, section.value, notes) { id -> markWrittenHere(id, name, quantity, unit) }
                 if (level > 0) repo.setPriority(newId, level, topOrder)
+                releaseDeletedShortages(listOf(name))
                 learn(name, quantity, unit, level > 0)
                 _message.value = "تمت إضافة النقص بنجاح"
                 InstantBackupWorker.requestNow(getApplication())
@@ -407,6 +419,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                         markWrittenHere(newId, p.name, p.quantity, p.unit)
                     }
                     if (p.important) repo.setImportant(id, true, baseOrder - ok)
+                    releaseDeletedShortages(listOf(p.name))
                     learn(p.name, p.quantity, p.unit, p.important, batchId)
                     ok++
                 } catch (e: Exception) {
@@ -442,31 +455,77 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private val _undo = MutableStateFlow<(() -> Unit)?>(null)
-    val undo: StateFlow<(() -> Unit)?> = _undo
-    fun clearUndo() { _undo.value = null }
-    fun performUndo() {
-        val action = _undo.value ?: return
-        _undo.value = null
-        action()
+    /** يُبقي سعر المادة المحذوفة ظاهراً في "الناقصة" (سجل مستقل باسم المادة). */
+    private suspend fun keepDeletedShortages(removed: List<Material>) {
+        val state = uiState.value
+        val removedIds = removed.map { it.id }.toSet()
+        val remaining = state.materials.filter { it.id !in removedIds }.map { it.name.trim() }.toSet()
+        val names = removed.map { it.name.trim() }
+            .filter { it.isNotEmpty() && it !in remaining && state.prices.priceOf(it) != null }
+            .distinct()
+        if (names.isEmpty()) return
+        try { repo.markDeletedShortages(names) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
     }
 
-    fun deleteMaterial(id: String) {
-        val snapshot = uiState.value.materials.firstOrNull { it.id == id }
+    private suspend fun releaseDeletedShortages(names: Collection<String>) {
+        val known = deletedShortages.value
+        val hit = names.map { it.trim() }.filter { known.containsKey(it) }
+        if (hit.isEmpty()) return
+        try { repo.clearDeletedShortages(hit) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+    }
+
+    private suspend fun pinDeletedShortagesFor(names: Collection<String>) {
+        val known = deletedShortages.value
+        val hit = names.mapNotNull { known[it.trim()] }.filter { !it.pinned }
+        if (hit.isEmpty()) return
+        try { repo.pinDeletedShortages(hit) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+    }
+
+    fun dismissDeletedShortage(name: String) {
+        viewModelScope.launch {
+            try { repo.clearDeletedShortages(listOf(name)) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+        }
+    }
+
+    /**
+     * حذف فوري بلا تأكيد (بطاقة، سحب، أو "مسح الكل"). تُمرَّر نسخ المواد كما هي الآن حتى
+     * يستطيع [restoreMaterials] إرجاعها بالضبط. الاستدعاء يعمل في viewModelScope فلا يتوقف
+     * إذا غادرت الشاشة؛ [onDone] تُستدعى بنجاح الحذف ليعرض المستدعي زر "تراجع".
+     */
+    fun deleteMaterials(items: List<Material>, onDone: (Boolean) -> Unit = {}) {
+        val removed = items.filter { it.id.isNotBlank() }.distinctBy { it.id }
+        if (removed.isEmpty()) { onDone(false); return }
+        val ids = removed.map { it.id }
         viewModelScope.launch {
             try {
-                markDeletedHere(listOf(id))
-                repo.deleteMaterial(id)
-                if (snapshot != null) {
-                    _undo.value = {
-                        addMaterial(snapshot.name, snapshot.quantity, snapshot.unit, snapshot.notes, level = snapshot.level, checkDuplicate = false)
-                    }
-                }
-                _message.value = "تم حذف المادة بنجاح"
+                markDeletedHere(ids)
+                if (ids.size == 1) repo.deleteMaterial(ids[0]) else repo.deleteMaterials(ids)
+                keepDeletedShortages(removed)
+                InstantBackupWorker.requestNow(getApplication())
+                onDone(true)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                WriteErrorLog.record("المواد", "خطأ أثناء الحذف", e)
+                _message.value = "خطأ أثناء الحذف: ${e.message ?: "تحقق من الاتصال"}"
+                onDone(false)
+            }
+        }
+    }
+
+    /** يعيد المواد المحذوفة بنفس معرّفها وكل حقولها (راجع [MaterialsRepository.restoreMaterials]). */
+    fun restoreMaterials(items: List<Material>) {
+        val back = items.filter { it.id.isNotBlank() }.distinctBy { it.id }
+        if (back.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                back.forEach { markWrittenHere(it.id, it.name, it.quantity, it.unit) }
+                repo.restoreMaterials(back)
+                try { repo.clearDeletedShortages(back.map { it.name }) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
-                WriteErrorLog.record("المواد", "خطأ أثناء الحذف", e)
-                _message.value = "خطأ أثناء الحذف: ${e.message}"
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                WriteErrorLog.record("المواد", "تعذر التراجع عن الحذف", e)
+                _message.value = "تعذّر التراجع: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
     }
@@ -526,32 +585,11 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /**
-     * "مسح الكل" (clear all): deletes every material currently on the list
-     * for the active section in one batched call, same effect as
-     * select-all-then-delete but without needing a whole multi-select mode
-     * on the list UI.
-     */
-    fun deleteAllMaterials() {
-        val ids = uiState.value.materials.map { it.id }
-        if (ids.isEmpty()) return
-        viewModelScope.launch {
-            try {
-                markDeletedHere(ids)
-                repo.deleteMaterials(ids)
-                _message.value = "تم حذف كل المواد (${ids.size})"
-                InstantBackupWorker.requestNow(getApplication())
-            } catch (e: Exception) {
-                WriteErrorLog.record("المواد", "تعذر حذف المواد", e)
-                _message.value = "تعذر حذف المواد: ${e.message ?: "تحقق من الاتصال"}"
-            }
-        }
-    }
-
     fun setPrice(materialName: String, price: Double) {
         viewModelScope.launch {
             try {
                 repo.setPrice(materialName, price)
+                pinDeletedShortagesFor(listOf(materialName))
                 _message.value = "تم حفظ السعر"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
@@ -567,6 +605,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             try {
                 repo.setPrices(prices)
+                pinDeletedShortagesFor(prices.keys)
                 _message.value = if (prices.size == 1) "تم حفظ السعر" else "تم حفظ ${prices.size} أسعار"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {

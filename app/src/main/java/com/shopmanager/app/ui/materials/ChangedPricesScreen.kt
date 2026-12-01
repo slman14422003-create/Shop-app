@@ -1,5 +1,11 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.AppTopBarIconButton
+import com.shopmanager.app.ui.common.TopBarAction
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -59,8 +65,6 @@ import com.shopmanager.app.ui.common.AppSpaceSm
 import com.shopmanager.app.ui.common.AppSpaceXs
 import com.shopmanager.app.ui.common.Formatters
 import com.shopmanager.app.ui.common.LocalFloatingBottomNavHeight
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.ShareFormatDialog
 import com.shopmanager.app.ui.common.Text
 import com.shopmanager.app.ui.common.groupedRowShape
@@ -145,27 +149,28 @@ internal fun ChangedPricesOverlay(
         selectedNames = emptySet()
     }
 
+    val topBarScroll = rememberAppTopBarScroll()
     Surface(Modifier.fillMaxSize(), color = cs.background) {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().nestedScroll(topBarScroll.connection)) {
                 if (selectionMode) {
-                    ScreenTopBar(
+                    val allSelected = selectedCount == items.size
+                    AppTopBar(
                         title = "تم تحديد $selectedCount",
-                        reservedIcons = 1,
+                        scroll = topBarScroll,
                         navigation = {
-                            ScreenIconButton(Icons.Default.Close, "إغلاق", {
+                            AppTopBarIconButton(Icons.Default.Close, "إغلاق", {
                                 selectionMode = false
                                 selectedNames = emptySet()
                             })
                         },
-                        actions = {
-                            val all = selectedCount == items.size
-                            ScreenIconButton(
-                                if (all) Icons.Default.Deselect else Icons.Default.SelectAll,
-                                if (all) "إلغاء التحديد" else "تحديد الكل",
-                                { selectedNames = if (all) emptySet() else items.map { it.name }.toSet() }
+                        actions = listOf(
+                            TopBarAction(
+                                if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
+                                if (allSelected) "إلغاء التحديد" else "تحديد الكل",
+                                { selectedNames = if (allSelected) emptySet() else items.map { it.name }.toSet() }
                             )
-                        }
+                        )
                     )
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = AppScreenPadding),
@@ -185,25 +190,25 @@ internal fun ChangedPricesOverlay(
                         )
                     }
                 } else {
-                    ScreenTopBar(
+                    AppTopBar(
                         title = if (tab == 0) "الأسعار المتغيّرة" else "قائمة الأسعار",
-                        reservedIcons = 2,
-                        navigation = { ScreenIconButton(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", onBack) },
-                        actions = {
-                            if (tab == 0) {
-                                ScreenIconButton(Icons.Default.DeleteSweep, "مسح القائمة", {
+                        scroll = topBarScroll,
+                        navigation = { AppTopBarBackButton(onBack) },
+                        actions = if (tab == 0) {
+                            listOf(
+                                TopBarAction(Icons.Default.DeleteSweep, "مسح القائمة", {
                                     val now = System.currentTimeMillis()
                                     writeClearedAt(context, now)
                                     clearedAt = now
-                                })
-                                ScreenIconButton(Icons.Rounded.Share, "مشاركة", {
+                                }),
+                                TopBarAction(Icons.Rounded.Share, "مشاركة", {
                                     if (items.isNotEmpty()) {
                                         selectedNames = items.map { it.name }.toSet()
                                         selectionMode = true
                                     }
                                 })
-                            }
-                        }
+                            )
+                        } else emptyList()
                     )
                     Row(
                         Modifier

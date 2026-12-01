@@ -36,8 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import com.shopmanager.app.ui.common.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -166,67 +164,36 @@ fun WebViewScreen(url: String, title: String, onBack: () -> Unit) {
         // Scaffold already reserves the real bottom/horizontal safe-area
         // space one level up in NavHost's padding, so this Scaffold's own
         // content insets are zeroed to avoid reserving that same space
-        // twice. The TopAppBar below still handles the status bar inset
+        // twice. AppTopBar below still handles the status bar inset
         // entirely on its own regardless of this setting.
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp),
         topBar = {
             Column {
-                TopAppBar(
-                    title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-                    navigationIcon = {
-                        GlassIconButton(
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "رجوع",
-                            onClick = {
-                                val wv = webViewRef
-                                if (wv != null && wv.canGoBack()) wv.goBack() else onBack()
-                            },
-                            // BUG FIXED (نفس مشكلة زر الرجوع لاصق بالعنوان):
-                            // missing `end` padding meant nothing separated
-                            // the button from the title next to it — added
-                            // to match the fix on the other screens' back
-                            // buttons (Settings/MaterialCatalog/PersonDetail).
-                            modifier = Modifier.padding(start = 8.dp, end = 12.dp),
-                            size = 36.dp
-                        )
+                AppTopBar(
+                    title = title,
+                    navigation = {
+                        AppTopBarBackButton(onClick = {
+                            val wv = webViewRef
+                            if (wv != null && wv.canGoBack()) wv.goBack() else onBack()
+                        })
                     },
-                    actions = {
-                        // FEATURE ADDED: A-/A+ text size, independent of the
-                        // device's own system font scale — useful when the
-                        // person wants this one page bigger/smaller without
-                        // changing the whole phone's text size.
-                        IconButton(onClick = {
+                    actions = listOf(
+                        TopBarAction(Icons.Default.TextDecrease, "تصغير الخط", {
                             textZoom = (textZoom - 15).coerceAtLeast(70)
                             webViewRef?.settings?.textZoom = textZoom
-                        }) {
-                            Icon(Icons.Default.TextDecrease, contentDescription = "تصغير الخط")
-                        }
-                        IconButton(onClick = {
+                        }),
+                        TopBarAction(Icons.Default.TextIncrease, "تكبير الخط", {
                             textZoom = (textZoom + 15).coerceAtMost(200)
                             webViewRef?.settings?.textZoom = textZoom
-                        }) {
-                            Icon(Icons.Default.TextIncrease, contentDescription = "تكبير الخط")
-                        }
-                        IconButton(onClick = {
+                        }),
+                        TopBarAction(Icons.Default.Search, "بحث في الصفحة", {
                             showSearch = !showSearch
                             if (!showSearch) {
                                 searchQuery = ""
                                 webViewRef?.clearMatches()
                             }
-                        }) {
-                            Icon(Icons.Default.Search, contentDescription = "بحث في الصفحة")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        titleContentColor = BrandOnGradient,
-                        navigationIconContentColor = BrandOnGradient,
-                        actionIconContentColor = BrandOnGradient
+                        }, badge = if (showSearch) 0 else null)
                     )
-                    // UNIFIED ON CLAUDE'S DESIGN: removed the old boxed
-                    // liquidGlassSurface panel this bar used to sit on — it
-                    // now sits flush on the plain background like Home's own
-                    // header and Claude's own "Settings" screen.
                 )
 
                 // FEATURE ADDED: find-in-page bar — appears under the top

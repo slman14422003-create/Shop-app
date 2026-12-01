@@ -1,5 +1,9 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,8 +39,6 @@ import com.shopmanager.app.ui.common.AppSpaceMd
 import com.shopmanager.app.ui.common.AppSpaceSm
 import com.shopmanager.app.ui.common.Formatters
 import com.shopmanager.app.ui.common.LocalFloatingBottomNavHeight
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.Text
 import com.shopmanager.app.ui.common.groupedRowShape
 
@@ -63,11 +65,13 @@ internal fun PriceListOverlay(
 
     BackHandler(onBack = onBack)
 
+    val topBarScroll = rememberAppTopBarScroll()
     Surface(Modifier.fillMaxSize(), color = cs.background) {
-        Column(Modifier.fillMaxSize()) {
-            ScreenTopBar(
+        Column(Modifier.fillMaxSize().nestedScroll(topBarScroll.connection)) {
+            AppTopBar(
                 title = "قائمة الأسعار",
-                navigation = { ScreenIconButton(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", onBack) }
+                scroll = topBarScroll,
+                navigation = { AppTopBarBackButton(onBack) }
             )
             if (listItems.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

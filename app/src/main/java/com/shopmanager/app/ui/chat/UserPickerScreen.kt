@@ -1,5 +1,9 @@
 package com.shopmanager.app.ui.chat
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import com.shopmanager.app.ui.common.tierAnimateItem
 import androidx.compose.foundation.layout.Box
@@ -41,8 +45,6 @@ import com.shopmanager.app.ui.common.AppGroupGap
 import com.shopmanager.app.ui.common.AppRowSurface
 import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppSearchBar
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.groupedRowShape
 import com.shopmanager.app.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.delay
@@ -60,13 +62,16 @@ fun UserPickerScreen(
         while (true) { delay(30_000L); value = System.currentTimeMillis() }
     }
 
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         containerColor = Color.Transparent,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = "محادثة جديدة",
-                navigation = { ScreenIconButton(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", onBack) }
+                scroll = topBarScroll,
+                navigation = { AppTopBarBackButton(onBack) }
             )
         }
     ) { padding ->

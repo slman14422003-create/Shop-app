@@ -1,5 +1,10 @@
 package com.shopmanager.app.ui.debts
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.TopBarAction
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.background
 import com.shopmanager.app.ui.common.tierAnimateItem
 import androidx.compose.foundation.layout.Arrangement
@@ -60,8 +65,6 @@ import com.shopmanager.app.ui.common.AppSettingsState
 import com.shopmanager.app.ui.common.Formatters
 import com.shopmanager.app.ui.common.GlassAlertDialog
 import com.shopmanager.app.ui.common.PillBadge
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.groupedRowShape
 import com.shopmanager.app.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.flow.catch
@@ -93,28 +96,18 @@ fun DebtActivityScreen(onBack: () -> Unit) {
     val state by flow.collectAsStateWithLifecycle(initialValue = null)
     val entries = state?.getOrNull() ?: emptyList()
 
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = "سجل الديون",
-                reservedIcons = 1,
-                navigation = {
-                    ScreenIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "رجوع",
-                        onClick = onBack
-                    )
-                },
-                actions = {
-                    if (entries.isNotEmpty()) {
-                        ScreenIconButton(
-                            icon = Icons.Default.DeleteSweep,
-                            contentDescription = "مسح السجل",
-                            onClick = { confirmClear = true }
-                        )
-                    }
-                }
+                scroll = topBarScroll,
+                navigation = { AppTopBarBackButton(onBack) },
+                actions = if (entries.isNotEmpty()) {
+                    listOf(TopBarAction(Icons.Default.DeleteSweep, "مسح السجل", { confirmClear = true }))
+                } else emptyList()
             )
         }
     ) { padding ->

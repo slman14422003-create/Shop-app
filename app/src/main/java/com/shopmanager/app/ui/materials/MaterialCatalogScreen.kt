@@ -1,5 +1,9 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.activity.compose.BackHandler
 import com.shopmanager.app.ui.common.tierAnimateItem
 import androidx.compose.animation.AnimatedVisibility
@@ -74,8 +78,6 @@ import androidx.compose.material.icons.filled.Star
 import com.shopmanager.app.ui.common.AppFormDialog
 import com.shopmanager.app.ui.common.GlassAlertDialog
 import com.shopmanager.app.ui.common.GlassSnackbarHost
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.avatarColorFor
 import com.shopmanager.app.ui.common.groupedRowShape
 import com.shopmanager.app.ui.common.rememberSmartSearch
@@ -138,19 +140,16 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         contentWindowInsets = WindowInsets(0.dp),
         snackbarHost = { GlassSnackbarHost(snackbarHost) },
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = "اختر مادة",
-                navigation = {
-                    ScreenIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "رجوع",
-                        onClick = onBack
-                    )
-                }
+                scroll = topBarScroll,
+                navigation = { AppTopBarBackButton(onBack) }
             )
         },
         floatingActionButton = {
@@ -480,19 +479,15 @@ private fun SuggestedFullScreen(
     onPick: (MaterialCatalogItem) -> Unit,
     onItemLong: (MaterialCatalogItem, String?, Shape, Rect) -> Unit
 ) {
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().nestedScroll(topBarScroll.connection),
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = "مقترحة لك (${items.size})",
-                navigation = {
-                    ScreenIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "رجوع",
-                        onClick = onBack
-                    )
-                }
+                scroll = topBarScroll,
+                navigation = { AppTopBarBackButton(onBack) }
             )
         }
     ) { padding ->
@@ -535,19 +530,15 @@ private fun GroupMembersScreen(
     }
     val changed = selected.toSet() != initial
 
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().nestedScroll(topBarScroll.connection),
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = groupName,
-                navigation = {
-                    ScreenIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "رجوع",
-                        onClick = { if (!saving) onBack() }
-                    )
-                }
+                scroll = topBarScroll,
+                navigation = { AppTopBarBackButton(onClick = { if (!saving) onBack() }) }
             )
         },
         bottomBar = {

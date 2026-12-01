@@ -1,5 +1,10 @@
 package com.shopmanager.app.ui.dashboard
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarMenuButton
+import com.shopmanager.app.ui.common.AppTopBarScroll
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.shopmanager.app.ui.common.tierAnimateItem
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +21,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -30,7 +34,6 @@ import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import com.shopmanager.app.ui.common.Text
@@ -69,10 +72,8 @@ import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppSectionGap
 import com.shopmanager.app.ui.common.AppSettingsState
 import com.shopmanager.app.ui.common.AppSpace20
-import com.shopmanager.app.ui.common.AppSpace6
 import com.shopmanager.app.ui.common.AppSpaceLg
 import com.shopmanager.app.ui.common.AppSpaceMd
-import com.shopmanager.app.ui.common.AppSpaceXs
 import com.shopmanager.app.ui.common.AppTitleLargeSize
 import com.shopmanager.app.ui.common.LocalFloatingBottomNavHeight
 import com.shopmanager.app.ui.common.PhoneUtils
@@ -186,8 +187,19 @@ fun DashboardScreen(
         }
     }
 
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+        topBar = {
+            HomeHeader(
+                syncLabel = syncLabel,
+                syncProblem = syncProblem,
+                scroll = topBarScroll,
+                onOpenDrawer = onOpenDrawer,
+                onSyncClick = { if (syncProblem) scope.launch { SyncRetry.forceReconnect() } }
+            )
+        }
     ) { padding ->
         PullToRefreshContent(
             isRefreshing = debtsRefreshing || materialsRefreshing,
@@ -199,15 +211,6 @@ fun DashboardScreen(
                 contentPadding = PaddingValues(bottom = 32.dp + LocalFloatingBottomNavHeight.current),
                 verticalArrangement = Arrangement.spacedBy(AppSectionGap)
             ) {
-                item(key = "header", contentType = "header") {
-                    HomeHeader(
-                        syncLabel = syncLabel,
-                        syncProblem = syncProblem,
-                        onOpenDrawer = onOpenDrawer,
-                        onSyncClick = { if (syncProblem) scope.launch { SyncRetry.forceReconnect() } }
-                    )
-                }
-
                 item(key = "hero", contentType = "hero") {
                     HomeHeroCard(
                         totalAmount = debtsState.totalAmount,
@@ -293,6 +296,7 @@ fun DashboardScreen(
 private fun HomeHeader(
     syncLabel: String,
     syncProblem: Boolean,
+    scroll: AppTopBarScroll,
     onOpenDrawer: () -> Unit,
     onSyncClick: () -> Unit
 ) {
@@ -303,44 +307,12 @@ private fun HomeHeader(
             greeting = timeBasedGreeting()
         }
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = AppSpaceXs, end = AppScreenPadding, top = AppSpace6),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(onClick = onOpenDrawer, modifier = Modifier.size(AppMinTouchTarget)) {
-            Icon(
-                Icons.Default.Menu,
-                contentDescription = "القائمة",
-                tint = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Spacer(Modifier.width(AppSpace6))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    greeting.icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(Modifier.width(AppSpace6))
-                Text(
-                    greeting.text,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                    fontWeight = FontWeight.Medium
-                )
-            }
-            Text(
-                "إدارة المحل",
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = AppTitleLargeSize, lineHeight = 30.sp),
-                fontWeight = FontWeight.Bold
-            )
-        }
-        HomeSyncChip(label = syncLabel, problem = syncProblem, onClick = onSyncClick)
-    }
+    AppTopBar(
+        title = "إدارة المحل",
+        subtitle = greeting.text,
+        large = true,
+        scroll = scroll,
+        navigation = { AppTopBarMenuButton(onOpenDrawer) },
+        endContent = { HomeSyncChip(label = syncLabel, problem = syncProblem, onClick = onSyncClick) }
+    )
 }

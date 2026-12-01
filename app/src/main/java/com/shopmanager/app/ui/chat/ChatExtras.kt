@@ -1,5 +1,11 @@
 package com.shopmanager.app.ui.chat
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.AppTopBarIconSize
+import com.shopmanager.app.ui.common.TopBarAction
+import com.shopmanager.app.ui.common.AppSpaceLg
+import com.shopmanager.app.ui.common.AppSpace6
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -106,52 +112,47 @@ fun ChatSearchHeader(
     onClose: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().statusBarsPadding().height(66.dp).padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClose),
-            contentAlignment = Alignment.Center
-        ) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "إغلاق البحث", tint = cs.onSurface) }
-        Box(
-            Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(21.dp)).background(cs.surfaceContainerHigh),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            BasicTextField(
-                value = query,
-                onValueChange = onQuery,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
-                cursorBrush = SolidColor(cs.onSurface),
-                decorationBox = { inner ->
-                    Box {
-                        if (query.isEmpty()) Text("ابحث في المحادثة...", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
-                        inner()
-                    }
+    AppTopBar(
+        title = "",
+        navigation = { AppTopBarBackButton(onClose, label = "إغلاق البحث") },
+        centerContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.weight(1f).height(AppTopBarIconSize).clip(CircleShape).background(cs.surfaceContainerHigh),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQuery,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpaceLg),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                        cursorBrush = SolidColor(cs.onSurface),
+                        decorationBox = { inner ->
+                            Box {
+                                if (query.isEmpty()) Text("ابحث في المحادثة...", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
+                                inner()
+                            }
+                        }
+                    )
                 }
-            )
-        }
-        Text(
-            when {
-                query.isBlank() -> ""
-                total == 0 -> "لا نتائج"
-                else -> "${index + 1} من $total"
-            },
-            style = MaterialTheme.typography.labelMedium,
-            color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 6.dp)
+                Text(
+                    when {
+                        query.isBlank() -> ""
+                        total == 0 -> "لا نتائج"
+                        else -> "${index + 1} من $total"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = AppSpace6)
+                )
+            }
+        },
+        actions = listOf(
+            TopBarAction(Icons.Default.KeyboardArrowUp, "النتيجة الأقدم", onOlder, enabled = total > 0),
+            TopBarAction(Icons.Default.KeyboardArrowDown, "النتيجة الأحدث", onNewer, enabled = total > 0)
         )
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).clickable(enabled = total > 0, role = Role.Button, onClick = onOlder),
-            contentAlignment = Alignment.Center
-        ) { Icon(Icons.Default.KeyboardArrowUp, "النتيجة الأقدم", tint = if (total > 0) cs.onSurface else cs.onSurfaceVariant) }
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).clickable(enabled = total > 0, role = Role.Button, onClick = onNewer),
-            contentAlignment = Alignment.Center
-        ) { Icon(Icons.Default.KeyboardArrowDown, "النتيجة الأحدث", tint = if (total > 0) cs.onSurface else cs.onSurfaceVariant) }
-    }
+    )
 }
 
 @Composable

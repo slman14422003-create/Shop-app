@@ -1,5 +1,9 @@
 package com.shopmanager.app.ui.notes
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarIconButton
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.shopmanager.app.ui.common.tierAnimateItem
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -53,8 +57,6 @@ import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppSearchBar
 import com.shopmanager.app.ui.common.AppStat
 import com.shopmanager.app.ui.common.AppStatsStrip
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.groupedRowShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.TextButton
@@ -160,7 +162,9 @@ fun NotesScreen(
         }
     }
 
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         // Same edge-to-edge treatment as DebtsScreen: the outer app-level
         // Scaffold in MainActivity already pads for the bottom nav/system
         // bar once, so only bottom+horizontal safe-area insets are kept
@@ -169,15 +173,11 @@ fun NotesScreen(
         containerColor = Color.Transparent,
         snackbarHost = { GlassSnackbarHost(snackbarHost) },
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = "ملاحظات هامة",
-                navigation = {
-                    ScreenIconButton(
-                        icon = navigationIcon,
-                        contentDescription = navigationLabel,
-                        onClick = onOpenDrawer
-                    )
-                }
+                large = true,
+                scroll = topBarScroll,
+                navigation = { AppTopBarIconButton(navigationIcon, navigationLabel, onOpenDrawer) }
             )
         }
     ) { padding ->

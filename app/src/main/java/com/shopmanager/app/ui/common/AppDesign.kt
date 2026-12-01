@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,10 +45,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layoutId
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,7 +64,7 @@ import com.shopmanager.app.data.performance.PerformanceTier
 //  - صفوف المجموعة الواحدة متلاصقة بفاصل صغير (3dp): الأول فقط بزوايا علوية
 //    كبيرة، والأخير فقط بزوايا سفلية كبيرة، وما بينهما زوايا صغيرة جداً.
 //  - بين المجموعات فاصل أكبر (14dp).
-//  - شريط علوي بلا خلفية: زر في الطرف، عنوان سيريف في المنتصف.
+//  - شريط علوي موحّد: AppTopBar (رجوع في البداية، عنوان محاذٍ للبداية، أزرار في النهاية).
 //  - الأزرار الرئيسية "حبّة" بلون onSurface ونص بلون surface.
 // كل الشاشات تستعمل هذه المكوّنات حتى تبقى متطابقة مع الإعدادات.
 // ============================================================================
@@ -203,87 +198,6 @@ fun AppCard(
             color = color,
             content = content
         )
-    }
-}
-
-/**
- * الشريط العلوي الموحّد: زر في البداية، عنوان سيريف في المنتصف، أزرار في النهاية.
- * [reservedIcons] عدد الأزرار الأكبر في أحد الطرفين، يُترك له مكان حتى لا يتداخل العنوان معها.
- */
-@Composable
-fun ScreenTopBar(
-    title: String,
-    modifier: Modifier = Modifier,
-    navigation: (@Composable () -> Unit)? = null,
-    actions: (@Composable RowScope.() -> Unit)? = null,
-    reservedIcons: Int = 1,
-    topInset: Boolean = true,
-    titleModifier: Modifier = Modifier
-) {
-    val reserved = reservedIcons.coerceAtLeast(1)
-    val titleStyle = MaterialTheme.typography.titleLarge.copy(fontSize = if (reserved >= 2) 22.sp else 24.sp)
-    val titleColor = MaterialTheme.colorScheme.onSurface
-    Layout(
-        content = {
-            Box(Modifier.layoutId("nav"), contentAlignment = Alignment.CenterStart) { navigation?.invoke() }
-            Row(Modifier.layoutId("actions"), verticalAlignment = Alignment.CenterVertically) { actions?.invoke(this) }
-            Text(
-                title,
-                modifier = Modifier.layoutId("title").then(titleModifier),
-                style = titleStyle,
-                fontWeight = FontWeight.SemiBold,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-        },
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (topInset) Modifier.statusBarsPadding() else Modifier)
-            .height(64.dp)
-            .padding(horizontal = 6.dp)
-    ) { measurables, constraints ->
-        val w = constraints.maxWidth
-        val h = constraints.maxHeight
-        val loose = Constraints(maxWidth = w, maxHeight = h)
-        val nav = measurables.first { it.layoutId == "nav" }.measure(loose)
-        val act = measurables.first { it.layoutId == "actions" }.measure(loose)
-        val gap = 8.dp.roundToPx()
-        val titleMax = (w - nav.width - act.width - 2 * gap).coerceAtLeast(0)
-        val titleP = measurables.first { it.layoutId == "title" }.measure(Constraints(maxWidth = titleMax, maxHeight = h))
-        val lo = nav.width + gap
-        val hi = (w - act.width - gap - titleP.width).coerceAtLeast(lo)
-        val titleX = ((w - titleP.width) / 2).coerceIn(lo, hi)
-        val rtl = layoutDirection == LayoutDirection.Rtl
-        fun xOf(logical: Int, width: Int) = if (rtl) w - logical - width else logical
-        layout(w, h) {
-            nav.place(xOf(0, nav.width), (h - nav.height) / 2)
-            act.place(xOf(w - act.width, act.width), (h - act.height) / 2)
-            titleP.place(xOf(titleX, titleP.width), (h - titleP.height) / 2)
-        }
-    }
-}
-
-/** زر أيقونة دائري للشريط العلوي (رجوع/قائمة) بتعبئة صفوف التطبيق. */
-@Composable
-fun ScreenIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tint: Color = MaterialTheme.colorScheme.onSurface
-) {
-    Box(
-        modifier
-            .padding(horizontal = 4.dp)
-            .size(42.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(22.dp))
     }
 }
 

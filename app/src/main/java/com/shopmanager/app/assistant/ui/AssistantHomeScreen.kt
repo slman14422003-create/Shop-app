@@ -1,5 +1,9 @@
 package com.shopmanager.app.assistant.ui
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarMenuButton
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -73,8 +77,6 @@ import com.shopmanager.app.ui.common.AppRowSurface
 import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppGroupGap
 import com.shopmanager.app.ui.common.Formatters
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.avatarColorFor
 import com.shopmanager.app.ui.common.groupedRowShape
 import com.shopmanager.app.ui.materials.MaterialsViewModel
@@ -160,10 +162,13 @@ fun AssistantHomeScreen(
 
     fun send(text: String) { val t = text.trim(); if (t.isNotEmpty()) { assistant.send(t); input = "" } }
 
-    Column(Modifier.fillMaxSize().imePadding()) {
-        ScreenTopBar(
+    val topBarScroll = rememberAppTopBarScroll()
+    Column(Modifier.fillMaxSize().imePadding().nestedScroll(topBarScroll.connection)) {
+        AppTopBar(
             title = "إدارة المحل",
-            navigation = { ScreenIconButton(Icons.Filled.Menu, "القائمة", onOpenDrawer) }
+            large = true,
+            scroll = topBarScroll,
+            navigation = { AppTopBarMenuButton(onOpenDrawer) }
         )
         Column(
             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = AppScreenPadding, vertical = 8.dp),

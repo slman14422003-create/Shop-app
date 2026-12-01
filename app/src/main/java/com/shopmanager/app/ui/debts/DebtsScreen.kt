@@ -1,5 +1,11 @@
 package com.shopmanager.app.ui.debts
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarMenuButton
+import com.shopmanager.app.ui.common.TopBarSearch
+import com.shopmanager.app.ui.common.TopBarAction
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.shopmanager.app.ui.common.tierAnimateItem
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
@@ -77,7 +83,6 @@ import com.shopmanager.app.data.performance.LocalPerformanceTier
 import com.shopmanager.app.data.performance.PerformanceTier
 import com.shopmanager.app.util.DateFormats
 import java.util.Locale
-import com.shopmanager.app.ui.common.AppSearchBar
 import com.shopmanager.app.ui.common.AppSettingsState
 import com.shopmanager.app.ui.common.Formatters
 import com.shopmanager.app.ui.common.GlassSnackbarHost
@@ -89,7 +94,6 @@ import com.shopmanager.app.ui.common.avatarColorFor
 import com.shopmanager.app.ui.common.GlassAlertDialog
 import com.shopmanager.app.ui.theme.LocalBrandGradientColors
 import com.shopmanager.app.ui.theme.LocalSemanticColors
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import kotlinx.coroutines.Dispatchers
@@ -105,16 +109,11 @@ import com.shopmanager.app.ui.common.AppRowSurface
 import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppStat
 import com.shopmanager.app.ui.common.AppStatsStrip
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.groupedRowShape
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.shopmanager.app.ui.common.ActionSpec
-import com.shopmanager.app.ui.common.AppActionPill
 import androidx.compose.material.icons.filled.Close
 import com.shopmanager.app.data.performance.MotionSpecs
 import com.shopmanager.app.data.performance.listItemEntrance
@@ -148,7 +147,7 @@ fun DebtsScreen(
     // focused search field when tapped — the field itself no longer takes
     // up permanent room on the page.
     var isSearching by remember { mutableStateOf(false) }
-    val searchFocusRequester = remember { FocusRequester() }
+    val topBarScroll = rememberAppTopBarScroll()
     val showAddDialog = remember { mutableStateOf(false) }
 
     // The shared "+" beside the bottom nav pill (see MainActivity) can't
@@ -211,11 +210,9 @@ fun DebtsScreen(
         }
     }
 
-    LaunchedEffect(isSearching) {
-        if (isSearching) searchFocusRequester.requestFocus()
-    }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         // BUG FIXED (black strip above the bottom nav bar, Debts tab only):
         // unlike DashboardScreen/MaterialsScreen, this Scaffold had no
         // contentWindowInsets override, so it fell back to Material3's
@@ -229,66 +226,29 @@ fun DebtsScreen(
         // which is deliberately a touch darker than colorScheme.surface
         // (used by the cards, the nav bar, etc.) — so the gap read as a
         // distinct dark/black bar rather than blending in. Restricting
-        // this to Bottom + Horizontal only (top is already handled by the
-        // TopAppBar itself, same pattern as the other two tabs) removes
+        // this to Bottom + Horizontal only (top is already handled by
+        // AppTopBar itself, same pattern as the other two tabs) removes
         // the double-padding and the gap with it.
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
         snackbarHost = { GlassSnackbarHost(snackbarHost) },
         topBar = {
-            if (isSearching) {
-                // البحث يحلّ محل الشريط كله: رجوع + حقل بحث على شكل حبّة.
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .height(64.dp)
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ScreenIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "إغلاق البحث",
-                        onClick = { isSearching = false; search.value = "" }
-                    )
-                    AppSearchBar(
-                        query = search.value,
-                        onQueryChange = { search.value = it },
-                        onClose = { isSearching = false; search.value = "" },
-                        placeholder = "بحث عن عميل...",
-                        focusRequester = searchFocusRequester,
-                        showBackButton = false,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    )
-                }
-            } else {
-                ScreenTopBar(
-                    title = "الديون",
-                    reservedIcons = 3,
-                    navigation = {
-                        ScreenIconButton(
-                            icon = Icons.Default.Menu,
-                            contentDescription = "القائمة",
-                            onClick = onOpenDrawer
-                        )
-                    },
-                    actions = {
-                        // زر سجل الديون (آخر العمليات: سداد/إضافة دين... مع التاريخ).
-                        ScreenIconButton(
-                            icon = Icons.Default.History,
-                            contentDescription = "سجل الديون",
-                            onClick = onOpenActivityLog
-                        )
-                        AppActionPill(
-                            height = 42.dp,
-                            container = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            actions = listOf(
-                                ActionSpec(Icons.Default.Search, "بحث") { isSearching = true },
-                                ActionSpec(Icons.Default.Share, "مشاركة") { showShareConfirm.value = true }
-                            )
-                        )
-                    }
+            AppTopBar(
+                title = "الديون",
+                large = true,
+                scroll = topBarScroll,
+                navigation = { AppTopBarMenuButton(onOpenDrawer) },
+                search = TopBarSearch(
+                    active = isSearching,
+                    onActiveChange = { isSearching = it },
+                    query = search.value,
+                    onQueryChange = { search.value = it },
+                    placeholder = "بحث عن عميل..."
+                ),
+                actions = listOf(
+                    TopBarAction(Icons.Default.History, "سجل الديون", onOpenActivityLog),
+                    TopBarAction(Icons.Default.Share, "مشاركة", { showShareConfirm.value = true })
                 )
-            }
+            )
         },
         // The "عميل جديد" FAB used to live here on its own, but that action
         // now lives as the shared quick-add "+" beside the bottom nav pill

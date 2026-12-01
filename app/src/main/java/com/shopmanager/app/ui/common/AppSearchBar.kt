@@ -67,12 +67,10 @@ fun AppSearchBar(
     placeholder: String,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
-    // MaterialsHeader has no TopAppBar of its own (it builds the whole row
-    // by hand), so it needs this composable to draw its own leading back
-    // arrow. DebtsScreen instead hosts this inside a real TopAppBar, which
-    // already has its own navigationIcon slot for that same back arrow —
-    // drawing a second one here would duplicate it, so that caller passes
-    // false and only wants the pill field itself.
+    // AppTopBar hosts this inside its own search overlay and already draws
+    // the back arrow in its navigation slot — drawing a second one here
+    // would duplicate it, so that caller passes false and only wants the
+    // pill field itself.
     showBackButton: Boolean = true
 ) {
     // UI FIX: the keyboard's Search key used to do nothing (onSearch = {}),

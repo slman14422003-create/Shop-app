@@ -1,5 +1,11 @@
 package com.shopmanager.app.ui.notes
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.TopBarAction
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import com.shopmanager.app.ui.common.AppSpaceLg
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -34,8 +40,6 @@ import com.shopmanager.app.ui.common.AppTextField
 import com.shopmanager.app.util.DateFormats
 import java.util.Calendar
 import java.util.Locale
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 
 private val dateFormat get() = DateFormats.get("yyyy-MM-dd", Locale.US)
 private val timeFormat get() = DateFormats.get("HH:mm", Locale.US)
@@ -282,34 +286,25 @@ private fun NoteEditScreenContent(
     onSave: () -> Unit,
     content: @Composable (PaddingValues) -> Unit
 ) {
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = if (isNew) "ملاحظة جديدة" else "تعديل الملاحظة",
-                reservedIcons = 1,
-                navigation = {
-                    ScreenIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "إلغاء",
-                        onClick = { if (!isSaving) onBack() }
-                    )
-                },
-                actions = {
-                    if (isSaving) {
+                scroll = topBarScroll,
+                navigation = { AppTopBarBackButton(onClick = { if (!isSaving) onBack() }, label = "إلغاء") },
+                actions = if (isSaving) emptyList() else listOf(TopBarAction(Icons.Default.Check, "حفظ", onSave)),
+                endContent = if (isSaving) {
+                    {
                         com.shopmanager.app.ui.common.AppSpinner(
-                            modifier = Modifier.padding(end = 16.dp),
+                            modifier = Modifier.padding(end = AppSpaceLg),
                             size = 20.dp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                    } else {
-                        ScreenIconButton(
-                            icon = Icons.Default.Check,
-                            contentDescription = "حفظ",
-                            onClick = onSave
-                        )
                     }
-                }
+                } else null
             )
         }
     ) { padding -> content(padding) }

@@ -225,3 +225,20 @@ fun List<Material>.priceBreakdown(prices: Map<String, Double>): MaterialsPriceBr
         regular = filter { !it.flagged }.priceSummary(prices),
         all = priceSummary(prices)
     )
+
+
+/** مدة بقاء سعر المادة المحذوفة في تبويب "الناقصة" قبل إزالته تلقائياً. */
+const val DELETED_SHORTAGE_TTL_MS: Long = 24L * 60L * 60L * 1000L
+
+/**
+ * سجل مستقل (باسم المادة وليس بمعرّفها) لمادة ناقصة حُذفت وسعرها ما زال معروضاً.
+ * [pinned] = عُدّل سعرها بعد الحذف فلا تُزال تلقائياً.
+ */
+data class DeletedShortage(
+    val name: String = "",
+    val deletedAt: Long = 0L,
+    val pinned: Boolean = false
+) {
+    fun isExpired(now: Long): Boolean = !pinned && deletedAt > 0L && now - deletedAt >= DELETED_SHORTAGE_TTL_MS
+    fun msLeft(now: Long): Long = (DELETED_SHORTAGE_TTL_MS - (now - deletedAt)).coerceAtLeast(0L)
+}

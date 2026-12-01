@@ -1,5 +1,9 @@
 package com.shopmanager.app.ui.admin
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
@@ -81,8 +85,6 @@ import com.shopmanager.app.ui.common.AppRowSurface
 import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppSectionGap
 import com.shopmanager.app.ui.common.AppTextField
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.groupedRowShape
 import com.shopmanager.app.ui.debts.DebtsViewModel
 import com.shopmanager.app.ui.materials.MaterialsViewModel
@@ -252,19 +254,16 @@ fun AdminPanelScreen(
         appendLine("رابط التحديثات: ${manifestUrl.ifBlank { "غير معيّن" }}")
     }
 
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         contentWindowInsets = WindowInsets(0.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = "لوحة المطوّر",
-                navigation = {
-                    ScreenIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "رجوع",
-                        onClick = onBack
-                    )
-                }
+                scroll = topBarScroll,
+                navigation = { AppTopBarBackButton(onBack) }
             )
         }
     ) { padding ->

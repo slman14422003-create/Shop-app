@@ -1,5 +1,7 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.shopmanager.app.data.materials.level
 import com.shopmanager.app.ui.common.AppSpace2
 import com.shopmanager.app.ui.common.AppSpaceSm
@@ -32,6 +34,8 @@ import com.shopmanager.app.ui.common.rememberSmartSearchSplit
 import androidx.activity.compose.BackHandler
 import com.shopmanager.app.ui.common.GlassSnackbarHost
 import com.shopmanager.app.ui.common.showWithOptionalUndo
+import com.shopmanager.app.ui.common.UNDO_WINDOW_MS
+import kotlinx.coroutines.Job
 import com.shopmanager.app.ui.common.PullToRefreshContent
 import com.shopmanager.app.ui.common.ShareFormatDialog
 import com.shopmanager.app.ui.common.GlassAlertDialog
@@ -76,6 +80,7 @@ fun MaterialsScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val profitPercents by viewModel.profitPercents.collectAsStateWithLifecycle()
+    val deletedShortages by viewModel.deletedShortages.collectAsStateWithLifecycle()
     var showPriceList by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(0) }
     var search by remember { mutableStateOf("") }
@@ -85,7 +90,6 @@ fun MaterialsScreen(
     // expands the header's own title row into a focused search field when
     // tapped, instead of taking up its own row on the page at all times.
     var editingMaterial by remember { mutableStateOf<Material?>(null) }
-    var deleteTarget by remember { mutableStateOf<Material?>(null) }
     var showClearAllConfirm by remember { mutableStateOf(false) }
     var showShareChoice by remember { mutableStateOf(false) }
     val snackbarHost = remember { SnackbarHostState() }
@@ -115,10 +119,26 @@ fun MaterialsScreen(
 
     LaunchedEffect(message) {
         message?.let {
-            val hasUndo = viewModel.undo.value != null
-            val undone = snackbarHost.showWithOptionalUndo(it, hasUndo)
-            if (undone) viewModel.performUndo() else viewModel.clearUndo()
+            snackbarHost.showWithOptionalUndo(it, hasUndo = false)
             viewModel.clearMessage()
+        }
+    }
+
+    // حذف فوري + Snackbar "تراجع" لمدة ~5 ثوانٍ. إذا حُذفت مادة أخرى أثناء ظهورها تُدمج
+    // في نفس الرسالة فيُرجع "تراجع" الجميع، وكل مادة تعود بنفس معرّفها وترتيبها وكل حقولها.
+    val undoHolder = remember { UndoHolder() }
+    fun deleteWithUndo(items: List<Material>) {
+        viewModel.deleteMaterials(items) { ok ->
+            if (!ok) return@deleteMaterials
+            items.forEach { m -> if (undoHolder.items.none { it.id == m.id }) undoHolder.items.add(m) }
+            undoHolder.job?.cancel()
+            undoHolder.job = scope.launch {
+                val batch = undoHolder.items.toList()
+                val text = if (batch.size == 1) "تم حذف \"${batch[0].name}\"" else "تم حذف ${batch.size} مواد"
+                val undone = snackbarHost.showWithOptionalUndo(text, hasUndo = true, holdMs = UNDO_WINDOW_MS)
+                if (undone) viewModel.restoreMaterials(batch)
+                undoHolder.items.clear()
+            }
         }
     }
 
@@ -187,13 +207,14 @@ fun MaterialsScreen(
         }
     }
 
+    val topBarScroll = rememberAppTopBarScroll()
     Box(Modifier.fillMaxSize()) {
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         // Edge-to-edge: the status bar is transparent (see
         // SetSystemBarsColor/MainActivity) and this screen's own
-        // MaterialsHeader below draws its liquid-glass panel all the way
-        // up to the true top of the window and pads its *content* down
-        // manually — so this Scaffold must not also reserve top space
+        // MaterialsHeader below hosts AppTopBar, which pads the status bar
+        // inset itself — so this Scaffold must not also reserve top space
         // itself, or the header would get pushed down a second time
         // leaving a plain gap above it. Bottom/horizontal safe-area insets
         // (gesture nav bar, cutouts) are kept as-is.
@@ -210,7 +231,8 @@ fun MaterialsScreen(
                 onSearchQueryChange = { search = it },
                 onSavePrices = { savePricesNow() },
                 pricesChangedCount = changedPricesCount,
-                onShowPriceList = { showPriceList = true }
+                onShowPriceList = { showPriceList = true },
+                scroll = topBarScroll
             )
         }
         // REDESIGN: no `floatingActionButton` slot here anymore — "مادة
@@ -273,7 +295,7 @@ fun MaterialsScreen(
                         suggestionIds = suggestionIds,
                         onClearAll = { showClearAllConfirm = true },
                         onEdit = { editingMaterial = it },
-                        onDelete = { deleteTarget = it },
+                        onDelete = { deleteWithUndo(listOf(it)) },
                         onToggleImportant = {
                             val next = (it.level + 1) % 3
                             if (next > 0 && it.level == 0) viewModel.recordImportant(it.name)
@@ -292,7 +314,9 @@ fun MaterialsScreen(
                     history = priceHistory.all,
                     search = search,
                     profitPercents = profitPercents,
-                    onSetProfit = viewModel::setProfitPercent
+                    onSetProfit = viewModel::setProfitPercent,
+                    deletedShortages = deletedShortages,
+                    onDismissDeleted = viewModel::dismissDeletedShortage
                 )
             }
         }
@@ -326,20 +350,6 @@ fun MaterialsScreen(
                     }
                 }
             }
-        )
-    }
-
-    deleteTarget?.let { m ->
-        GlassAlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("تأكيد الحذف") },
-            text = { Text("هل أنت متأكد من حذف \"${m.name}\"؟") },
-            confirmButton = {
-                // BUG FIXED ("بدي الضغطة بشكل مربع كامل وليس دائري"): see
-                // PersonEditDialog.kt's doc comment.
-                TextButton(shape = RectangleShape, onClick = { viewModel.deleteMaterial(m.id); deleteTarget = null }) { Text("حذف") }
-            },
-            dismissButton = { TextButton(shape = RectangleShape, onClick = { deleteTarget = null }) { Text("إلغاء") } }
         )
     }
 
@@ -393,14 +403,24 @@ fun MaterialsScreen(
         GlassAlertDialog(
             onDismissRequest = { showClearAllConfirm = false },
             title = { Text("مسح كل المواد") },
-            text = { Text("هل أنت متأكد من حذف كل المواد المضافة (${state.materials.size})؟ لا يمكن التراجع عن هذا الإجراء.") },
+            text = { Text("هل أنت متأكد من حذف كل المواد المضافة (${state.materials.size})؟ يمكنك التراجع بعد الحذف مباشرة.") },
             confirmButton = {
-                TextButton(shape = RectangleShape, onClick = {
-                    viewModel.deleteAllMaterials()
-                    showClearAllConfirm = false
-                }) { Text("حذف الكل") }
+                TextButton(
+                    shape = RectangleShape,
+                    colors = ButtonDefaults.textButtonColors(contentColor = com.shopmanager.app.ui.theme.LocalSemanticColors.current.danger),
+                    onClick = {
+                        showClearAllConfirm = false
+                        deleteWithUndo(state.materials)
+                    }
+                ) { Text("حذف الكل") }
             },
             dismissButton = { TextButton(shape = RectangleShape, onClick = { showClearAllConfirm = false }) { Text("إلغاء") } }
         )
     }
+}
+
+/** حالة التراجع الجارية: المواد المحذوفة حديثاً + مهمة الـ Snackbar الحالية. */
+private class UndoHolder {
+    val items = ArrayList<Material>()
+    var job: Job? = null
 }

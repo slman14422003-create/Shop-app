@@ -145,6 +145,7 @@ internal val EN_STRINGS: List<Pair<String, String>> = listOf(
     "الاسم لازم يكون من المواد الموجودة" to "The name must be one of the existing materials",
     "تم تفعيل التحديث الاختياري للجميع" to "Optional update enabled for everyone",
     "تم إيقاف التحديث الاختياري للجميع" to "Optional update disabled for everyone",
+    ")؟ يمكنك التراجع بعد الحذف مباشرة" to ")? You can undo right after deleting",
     ")؟ لا يمكن التراجع عن هذا الإجراء" to ")? This can't be undone",
     "نجمة حمراء — أهم من المادة الهامة" to "Red star — more important than an important item",
     "نجمة صفراء — تظهر في تبويب الهامة" to "Yellow star — shown in the Important tab",
@@ -1137,4 +1138,6 @@ internal val EN_STRINGS: List<Pair<String, String>> = listOf(
     "ال" to "The",
     "رد" to "Reply",
     "و" to "and",
+    "تم حذف" to "Deleted",
+    "مواد" to "items",
 )

@@ -38,6 +38,7 @@ class MaterialsRepository {
     private val pricesCollection = "material_prices"
     private val catalogCollection = "materials_catalog"
     private val profitCollection = "material_profit_percent"
+    private val deletedShortageCollection = "deleted_shortage_prices"
     // سجل الأسعار المتغيّرة أُزيل من التطبيق؛ الاسم يبقى فقط لحذف بياناته القديمة من السحابة.
     private val legacyHistoryCollection = "material_price_history"
 
@@ -210,6 +211,28 @@ class MaterialsRepository {
             Unit
         }
 
+    /**
+     * استرجاع مواد محذوفة كما كانت تماماً (نفس المعرّف والترتيب والأهمية والملاحظات والوقت)
+     * بدل إضافتها كمواد جديدة. تُستخدم لزر "تراجع" بعد الحذف.
+     */
+    suspend fun restoreMaterials(items: List<Material>) = withTimeout(WRITE_TIMEOUT_MS) {
+        items.filter { it.id.isNotBlank() }.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach {
+                batch.set(
+                    db.collection(materialsCollection).document(it.id),
+                    mapOf(
+                        "name" to it.name, "quantity" to it.quantity, "unit" to it.unit,
+                        "section" to it.section, "notes" to it.notes, "timestamp" to it.updatedAt,
+                        "important" to it.important, "veryImportant" to it.veryImportant, "order" to it.order
+                    )
+                )
+            }
+            batch.commit().awaitQueued()
+        }
+        Unit
+    }
+
     suspend fun deleteMaterial(id: String) = withTimeout(WRITE_TIMEOUT_MS) {
         db.collection(materialsCollection).document(id).delete().awaitQueued()
         Unit
@@ -270,6 +293,97 @@ class MaterialsRepository {
             batch.commit().awaitQueued()
         }
         Unit
+    }
+
+    // ------------------------------------------------------------------
+    // أسعار النواقص المحذوفة: السعر نفسه محفوظ أصلاً باسم المادة في
+    // [pricesCollection] (مستقل عن المادة)، وهذا السجل فقط يُبقي المادة ظاهرة
+    // في تبويب "الناقصة" 24 ساعة بعد حذفها (أو دائماً إذا عُدّل سعرها).
+    // ------------------------------------------------------------------
+    fun listenDeletedShortages(): Flow<Map<String, DeletedShortage>> = callbackFlow {
+        val registration: ListenerRegistration = db.collection(deletedShortageCollection)
+            .addSnapshotListener(FirebaseModule.snapshotExecutor) { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+                val map = HashMap<String, DeletedShortage>()
+                snapshot?.documents?.forEach { d ->
+                    val name = (d.getString("name") ?: d.id).trim()
+                    map[name] = DeletedShortage(
+                        name = name,
+                        deletedAt = d.getLong("deletedAt") ?: 0L,
+                        pinned = d.getBoolean("pinned") ?: false
+                    )
+                }
+                trySend(map)
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun markDeletedShortages(names: Collection<String>) = withTimeout(WRITE_TIMEOUT_MS) {
+        val now = System.currentTimeMillis()
+        names.map { it.trim() }.filter { it.isNotEmpty() }.distinct().chunked(200).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { n ->
+                batch.set(
+                    db.collection(deletedShortageCollection).document(priceDocId(n)),
+                    mapOf("name" to n, "deletedAt" to now, "pinned" to false)
+                )
+            }
+            batch.commit().awaitQueued()
+        }
+        Unit
+    }
+
+    suspend fun clearDeletedShortages(names: Collection<String>) = withTimeout(WRITE_TIMEOUT_MS) {
+        names.map { it.trim() }.filter { it.isNotEmpty() }.distinct().chunked(200).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { n -> batch.delete(db.collection(deletedShortageCollection).document(priceDocId(n))) }
+            batch.commit().awaitQueued()
+        }
+        Unit
+    }
+
+    suspend fun pinDeletedShortages(items: Collection<DeletedShortage>) = withTimeout(WRITE_TIMEOUT_MS) {
+        items.distinctBy { it.name }.chunked(200).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { d ->
+                batch.set(
+                    db.collection(deletedShortageCollection).document(priceDocId(d.name)),
+                    mapOf("name" to d.name, "deletedAt" to d.deletedAt, "pinned" to true)
+                )
+            }
+            batch.commit().awaitQueued()
+        }
+        Unit
+    }
+
+    /**
+     * يزيل السجلات التي مرّ عليها 24 ساعة دون تعديل سعرها. السعر نفسه يُحذف فقط
+     * إذا لم تكن المادة في القائمة الثابتة ولا عادت للنواقص (حتى لا نمسّ سعراً ما زال مستخدماً).
+     */
+    suspend fun purgeExpiredDeletedShortages(now: Long = System.currentTimeMillis()): Int = withTimeout(60_000L) {
+        val docs = db.collection(deletedShortageCollection).get().await().documents
+        val expired = docs.filter { d ->
+            val deletedAt = d.getLong("deletedAt") ?: 0L
+            val pinned = d.getBoolean("pinned") ?: false
+            !pinned && deletedAt > 0L && now - deletedAt >= DELETED_SHORTAGE_TTL_MS
+        }
+        if (expired.isEmpty()) return@withTimeout 0
+        val inUse = HashSet<String>()
+        db.collection(catalogCollection).get().await().documents.forEach { inUse += (it.getString("name") ?: "").trim() }
+        db.collection(materialsCollection).get().await().documents.forEach { inUse += (it.getString("name") ?: "").trim() }
+        expired.chunked(200).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { d ->
+                val name = (d.getString("name") ?: d.id).trim()
+                batch.delete(d.reference)
+                if (name !in inUse) batch.delete(db.collection(pricesCollection).document(priceDocId(name)))
+            }
+            batch.commit().awaitQueued(30_000L)
+        }
+        expired.size
     }
 
     private fun priceData(materialName: String, price: Double) =

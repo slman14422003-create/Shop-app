@@ -1,5 +1,10 @@
 package com.shopmanager.app.ui.chat
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarMenuButton
+import com.shopmanager.app.ui.common.TopBarAction
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import com.shopmanager.app.ui.common.tierAnimateItem
 import androidx.compose.foundation.layout.Box
@@ -77,8 +82,6 @@ import com.shopmanager.app.ui.common.BlurContextMenu
 import com.shopmanager.app.ui.common.BlurMenuAction
 import com.shopmanager.app.ui.common.GlassSnackbarHost
 import com.shopmanager.app.ui.common.GlassAlertDialog
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.groupedRowShape
 
 private class ChatMenuTarget(val chat: ChatSummary, val shape: Shape, val anchor: Rect)
@@ -116,22 +119,21 @@ fun ChatRoot(
     val signedIn = session is ChatSessionState.SignedIn
     if (signedIn) ChatPresenceEffect { viewModel.heartbeat() }
 
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
         containerColor = Color.Transparent,
         snackbarHost = { GlassSnackbarHost(snackbar) },
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = "الدردشة المحلية",
-                reservedIcons = 1,
-                navigation = {
-                    ScreenIconButton(Icons.Default.Menu, "القائمة", onOpenDrawer)
-                },
+                large = true,
+                scroll = topBarScroll,
+                navigation = { AppTopBarMenuButton(onOpenDrawer) },
                 actions = if (signedIn) {
-                    {
-                        ScreenIconButton(Icons.Default.Add, "محادثة جديدة", onOpenUserPicker)
-                    }
-                } else null
+                    listOf(TopBarAction(Icons.Default.Add, "محادثة جديدة", onOpenUserPicker))
+                } else emptyList()
             )
         }
     ) { padding ->

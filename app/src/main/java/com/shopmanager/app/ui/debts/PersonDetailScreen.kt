@@ -1,9 +1,16 @@
 package com.shopmanager.app.ui.debts
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarAvatar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.TopBarMenuItem
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.shopmanager.app.ui.common.AppSpace10
+import com.shopmanager.app.ui.common.AnchoredPopupMenu
+import androidx.compose.ui.unit.DpOffset
 import com.shopmanager.app.ui.common.tierAnimateItem
 import com.shopmanager.app.ui.common.AppSpace2
-import com.shopmanager.app.ui.common.AppSpace20
 import com.shopmanager.app.ui.common.AppMinTouchTarget
 import com.shopmanager.app.ui.common.AppSpace6
 import com.shopmanager.app.ui.common.AppSpaceLg
@@ -75,7 +82,6 @@ import com.shopmanager.app.ui.common.AppSettingsState
 import com.shopmanager.app.ui.common.AppTextField
 import com.shopmanager.app.ui.common.GlassSnackbarHost
 import com.shopmanager.app.ui.common.showWithOptionalUndo
-import com.shopmanager.app.ui.common.avatarColorFor
 import com.shopmanager.app.ui.common.GlassAlertDialog
 import com.shopmanager.app.ui.common.PhoneUtils
 import com.shopmanager.app.ui.common.StatementText
@@ -100,8 +106,6 @@ import com.shopmanager.app.ui.common.AppRowSurface
 import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppSectionGap
 import com.shopmanager.app.ui.common.AppSectionTitle
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.groupedRowShape
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.TextButton
@@ -115,7 +119,6 @@ import com.shopmanager.app.data.performance.listItemEntrance
 import com.shopmanager.app.ui.common.AnimatedAmount
 import com.shopmanager.app.ui.common.personSharedBounds
 
-private fun today(): String = DateFormats.get("yyyy-MM-dd", Locale.US).format(Date())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,9 +143,6 @@ fun PersonDetailScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbarHost = remember { SnackbarHostState() }
     var editingDebt by remember { mutableStateOf<Debt?>(null) }
-    var amount by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(today()) }
-    var note by remember { mutableStateOf("") }
     var showDeletePersonConfirm by remember { mutableStateOf(false) }
     var deleteDebtTarget by remember { mutableStateOf<String?>(null) }
     var payDebtTarget by remember { mutableStateOf<Debt?>(null) }
@@ -172,7 +172,6 @@ fun PersonDetailScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     var isSavingName by remember { mutableStateOf(false) }
     val nf = remember { NumberFormat.getNumberInstance(Locale("ar")) }
-    val avatarColor = remember(person.name) { avatarColorFor(person.name) }
 
     LaunchedEffect(message) {
         message?.let {
@@ -212,7 +211,6 @@ fun PersonDetailScreen(
         }
         (debtRows + payRows).sortedByDescending { it.time }
     }
-    var menuOpen by remember { mutableStateOf(false) }
     var debtMenuKey by remember { mutableStateOf<String?>(null) }
     val remind: () -> Unit = {
         if (person.phone.isBlank()) {
@@ -226,53 +224,37 @@ fun PersonDetailScreen(
         }
     }
 
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         contentWindowInsets = WindowInsets(0.dp),
         snackbarHost = { GlassSnackbarHost(snackbarHost) },
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = person.name,
+                subtitle = if (total > 0) "${nf.format(total)} $currency \u00B7 ${statusLine(status)}" else statusLine(status),
                 titleModifier = Modifier.personSharedBounds(person.id, "name"),
-                reservedIcons = 1,
-                navigation = {
-                    ScreenIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "رجوع",
-                        onClick = onBack
-                    )
-                },
-                actions = {
-                    Box {
-                        ScreenIconButton(
-                            icon = Icons.Default.MoreVert,
-                            contentDescription = "المزيد",
-                            onClick = { menuOpen = true }
-                        )
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("تعديل بيانات العميل") },
-                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                onClick = {
-                                    menuOpen = false
-                                    editNameText = person.name
-                                    editPhoneText = person.phone
-                                    editPhoneError = false
-                                    showEditNameDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("حذف العميل", color = LocalSemanticColors.current.danger) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Delete, contentDescription = null, tint = LocalSemanticColors.current.danger)
-                                },
-                                onClick = {
-                                    menuOpen = false
-                                    showDeletePersonConfirm = true
-                                }
-                            )
+                scroll = topBarScroll,
+                avatar = { AppTopBarAvatar(person.name, Modifier.personSharedBounds(person.id, "avatar")) },
+                navigation = { AppTopBarBackButton(onBack) },
+                menu = listOf(
+                    TopBarMenuItem(
+                        label = "تعديل بيانات العميل",
+                        icon = Icons.Default.Edit,
+                        onClick = {
+                            editNameText = person.name
+                            editPhoneText = person.phone
+                            editPhoneError = false
+                            showEditNameDialog = true
                         }
-                    }
-                }
+                    ),
+                    TopBarMenuItem(
+                        label = "حذف العميل",
+                        icon = Icons.Default.Delete,
+                        tint = LocalSemanticColors.current.danger,
+                        onClick = { showDeletePersonConfirm = true }
+                    )
+                )
             )
         },
         bottomBar = {
@@ -331,44 +313,15 @@ fun PersonDetailScreen(
         ) {
             item {
                 BalanceCard(
-                    name = person.name,
-                    avatarColor = avatarColor,
                     total = total,
                     status = status,
                     paidTotal = paidTotal,
                     nf = nf,
-                    personId = person.id,
                     phone = person.phone,
                     onCall = { PhoneUtils.call(context, person.phone) },
                     onWhatsApp = { PhoneUtils.whatsApp(context, person.phone) },
                     onSms = { PhoneUtils.sms(context, person.phone) }
                 )
-            }
-
-            if (editingDebt != null) {
-                item { Spacer(Modifier.height(AppSectionGap - AppGroupGap)) }
-                item {
-                    AddDebtCard(
-                        isEditing = true,
-                        amount = amount,
-                        date = date,
-                        note = note,
-                        onAmountChange = { amount = it },
-                        onDateChange = { date = it },
-                        onNoteChange = { note = it },
-                        onCancelEdit = { editingDebt = null; amount = ""; date = today(); note = "" },
-                        onSubmit = {
-                            val a = amount.trim().toDoubleOrNull()
-                            if (a != null && a > 0 && date.isNotBlank()) {
-                                viewModel.addOrUpdateDebt(editingDebt?.id, person.id, a, date, note.trim())
-                                amount = ""
-                                date = today()
-                                note = ""
-                                editingDebt = null
-                            }
-                        }
-                    )
-                }
             }
 
             item { Spacer(Modifier.height(AppSectionGap - AppGroupGap)) }
@@ -450,12 +403,7 @@ androidx.compose.foundation.layout.Box(Modifier.then(tierAnimateItem())) {
                         onOpenMenu = { debtMenuKey = entry.key },
                         onDismissMenu = { debtMenuKey = null },
                         onEdit = {
-                            entry.debt?.let { debt ->
-                                editingDebt = debt
-                                amount = debt.amount.toString()
-                                date = debt.date
-                                note = debt.note
-                            }
+                            entry.debt?.let { debt -> editingDebt = debt }
                         },
                         onDelete = { entry.debt?.let { deleteDebtTarget = it.id } },
                         onMarkPaid = { entry.debt?.let { payDebtTarget = it } },
@@ -533,6 +481,14 @@ androidx.compose.foundation.layout.Box(Modifier.then(tierAnimateItem())) {
                 }) { Text("حذف") }
             },
             dismissButton = { TextButton(shape = RectangleShape, onClick = { deleteDebtTarget = null }) { Text("إلغاء") } }
+        )
+    }
+
+    editingDebt?.let { debt ->
+        EditDebtSheet(
+            debt = debt,
+            onDismiss = { editingDebt = null },
+            onSave = { a, d, n -> viewModel.addOrUpdateDebt(debt.id, person.id, a, d, n) }
         )
     }
 
@@ -689,13 +645,10 @@ private class TimelineEntry(
 
 @Composable
 private fun BalanceCard(
-    name: String,
-    avatarColor: Color,
     total: Double,
     status: PersonStatus,
     paidTotal: Double,
     nf: NumberFormat,
-    personId: String = "",
     phone: String = "",
     onCall: () -> Unit = {},
     onWhatsApp: () -> Unit = {},
@@ -708,19 +661,8 @@ private fun BalanceCard(
     AppOutlinedCard(
         shape = RoundedCornerShape(AppCardLargeRadius)
     ) {
-        Column(Modifier.padding(AppSpace20)) {
+        Column(Modifier.padding(AppSpaceLg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.personSharedBounds(personId, "avatar")) {
-                AppIconCircle(color = avatarColor, size = 48.dp) {
-                    Text(
-                        name.firstOrNull()?.uppercase() ?: "?",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-                }
-                Spacer(Modifier.width(AppSpaceMd))
                 Text(
                     "إجمالي الديون",
                     modifier = Modifier.weight(1f),
@@ -819,71 +761,6 @@ private fun ContactActionButton(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddDebtCard(
-    isEditing: Boolean,
-    amount: String,
-    date: String,
-    note: String,
-    onAmountChange: (String) -> Unit,
-    onDateChange: (String) -> Unit,
-    onNoteChange: (String) -> Unit,
-    onCancelEdit: () -> Unit,
-    onSubmit: () -> Unit
-) {
-    // طلب "دمج نمط الـ Glassmorphism": نفس البطاقة، بستايل الزجاج الموحّد
-    // (GlassCard) بدل الـ Surface المسطحة - راجع الشرح الكامل بـ GlassCard.kt.
-    AppCard {
-        Column(Modifier.padding(AppSpaceLg)) {
-            Text(
-                if (isEditing) "تعديل الدين" else "إضافة دين جديد",
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(AppSpace10))
-            Row(verticalAlignment = Alignment.Top) {
-                AppTextField(
-                    value = amount, onValueChange = onAmountChange,
-                    label = "المبلغ (${AppSettingsState.currencySymbol})",
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(AppSpaceSm))
-                AppTextField(
-                    value = date, onValueChange = onDateChange,
-                    label = "التاريخ",
-                    leadingIcon = Icons.Default.CalendarMonth,
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(Modifier.height(AppSpaceSm))
-            AppTextField(
-                value = note, onValueChange = onNoteChange,
-                label = "ملاحظة (اختياري)",
-                leadingIcon = Icons.Default.Notes,
-                singleLine = false,
-                minLines = 1,
-                maxLines = 3,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(AppSectionGap))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpaceSm)) {
-                AppPillButton(
-                    label = if (isEditing) "حفظ التعديل" else "إضافة الدين",
-                    onClick = onSubmit,
-                    modifier = Modifier.weight(1f)
-                )
-                if (isEditing) {
-                    AppPillButton(label = "إلغاء", onClick = onCancelEdit, tonal = true)
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun TimelineRow(
     entry: TimelineEntry,
@@ -911,7 +788,30 @@ private fun TimelineRow(
                     .padding(horizontal = AppScreenPadding, vertical = AppSpace10),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(tint))
+                Box(Modifier.size(10.dp)) {
+                    Box(Modifier.matchParentSize().clip(CircleShape).background(tint))
+                    AnchoredPopupMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = onDismissMenu,
+                        offset = DpOffset(0.dp, 6.dp)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("تسجيل السداد") },
+                            leadingIcon = { Icon(Icons.Default.Check, contentDescription = null, tint = semantic.success) },
+                            onClick = { onDismissMenu(); onMarkPaid() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("تعديل") },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            onClick = { onDismissMenu(); onEdit() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("حذف الدين", color = semantic.danger) },
+                            leadingIcon = { Icon(Icons.Default.Close, contentDescription = null, tint = semantic.danger) },
+                            onClick = { onDismissMenu(); onDelete() }
+                        )
+                    }
+                }
                 Spacer(Modifier.width(AppSpaceMd))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -947,23 +847,6 @@ private fun TimelineRow(
                     color = tint,
                     maxLines = 1,
                     softWrap = false
-                )
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = onDismissMenu) {
-                DropdownMenuItem(
-                    text = { Text("تسجيل السداد") },
-                    leadingIcon = { Icon(Icons.Default.Check, contentDescription = null, tint = semantic.success) },
-                    onClick = { onDismissMenu(); onMarkPaid() }
-                )
-                DropdownMenuItem(
-                    text = { Text("تعديل") },
-                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                    onClick = { onDismissMenu(); onEdit() }
-                )
-                DropdownMenuItem(
-                    text = { Text("حذف الدين", color = semantic.danger) },
-                    leadingIcon = { Icon(Icons.Default.Close, contentDescription = null, tint = semantic.danger) },
-                    onClick = { onDismissMenu(); onDelete() }
                 )
             }
         }

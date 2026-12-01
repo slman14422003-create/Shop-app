@@ -1,5 +1,9 @@
 package com.shopmanager.app.ui.settings
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -21,10 +25,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,9 +36,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import com.shopmanager.app.ui.common.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -89,12 +89,18 @@ fun AboutScreen(
     val context = LocalContext.current
     val appVersion = remember { AppVersionInfo.current(context) }
 
+    val topBarScroll = rememberAppTopBarScroll()
     Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .nestedScroll(topBarScroll.connection)
     ) {
-        AboutTopBar(onBack = onBack)
+        AppTopBar(
+            title = "حول التطبيق",
+            scroll = topBarScroll,
+            navigation = { AppTopBarBackButton(onBack) }
+        )
 
         Column(
             Modifier
@@ -182,37 +188,6 @@ fun AboutScreen(
             }
 
             Spacer(Modifier.height(28.dp))
-        }
-    }
-}
-
-@Composable
-private fun AboutTopBar(onBack: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .height(72.dp)
-            .padding(horizontal = 16.dp)
-    ) {
-        Text(
-            "حول التطبيق",
-            modifier = Modifier.align(Alignment.Center),
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 26.sp),
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Surface(
-            modifier = Modifier.align(Alignment.CenterStart).size(46.dp),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "رجوع",
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
         }
     }
 }

@@ -1,5 +1,9 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarMenuButton
+import com.shopmanager.app.ui.common.AppTopBarScroll
+import com.shopmanager.app.ui.common.TopBarAction
 import com.shopmanager.app.ui.common.tierAnimateItem
 import com.shopmanager.app.data.materials.level
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,9 +30,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PriceChange
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Sell
@@ -72,8 +75,6 @@ import com.shopmanager.app.ui.common.AppGroupGap
 import com.shopmanager.app.ui.common.AppIconCircle
 import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppSectionTitle
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.groupedRowShape
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
@@ -82,10 +83,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.shopmanager.app.ui.common.ActionSpec
 import com.shopmanager.app.ui.common.sortedArabicBy
-import com.shopmanager.app.ui.common.AppActionPill
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.delay
 import com.shopmanager.app.data.performance.MotionSpecs
 import com.shopmanager.app.data.performance.listItemEntrance
 
@@ -110,31 +110,26 @@ internal fun MaterialsHeader(
     onSearchQueryChange: (String) -> Unit = {},
     onSavePrices: () -> Unit = {},
     pricesChangedCount: Int = 0,
-    onShowPriceList: () -> Unit = {}
+    onShowPriceList: () -> Unit = {},
+    scroll: AppTopBarScroll? = null
 ) {
     Column(Modifier.fillMaxWidth()) {
-        ScreenTopBar(
+        AppTopBar(
             title = if (tab == 0) "المواد والأسعار" else "الأسعار",
-            reservedIcons = if (tab == 1) 3 else 2,
-            navigation = {
-                ScreenIconButton(
-                    icon = Icons.Default.Menu,
-                    contentDescription = "القائمة",
-                    onClick = onOpenDrawer
+            large = true,
+            scroll = scroll,
+            navigation = { AppTopBarMenuButton(onOpenDrawer) },
+            actions = listOfNotNull(
+                if (tab == 0) TopBarAction(
+                    Icons.Default.Sell,
+                    "الأسعار",
+                    onTogglePrices,
+                    badge = if (pricesChangedCount > 0) pricesChangedCount else null
                 )
-            },
-            actions = {
-                AppActionPill(
-                    height = 42.dp,
-                    container = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    actions = listOfNotNull(
-                        if (tab == 0) ActionSpec(Icons.Default.Sell, "الأسعار") { onTogglePrices() }
-                        else ActionSpec(Icons.Default.Inventory2, "المواد") { onTogglePrices() },
-                        ActionSpec(Icons.Rounded.Share, "مشاركة") { onShare() },
-                        if (tab == 1) ActionSpec(Icons.Default.PriceChange, "قائمة الأسعار") { onShowPriceList() } else null
-                    )
-                )
-            }
+                else TopBarAction(Icons.Default.Inventory2, "المواد", onTogglePrices),
+                TopBarAction(Icons.Rounded.Share, "مشاركة", onShare),
+                if (tab == 1) TopBarAction(Icons.Default.PriceChange, "قائمة الأسعار", onShowPriceList) else null
+            )
         )
         AppCapsuleSearchField(
             query = searchQuery,
@@ -277,15 +272,7 @@ internal fun MaterialsList(
                     else -> "كل المواد (${visibleItems.size})"
                 },
                 modifier = Modifier.padding(horizontal = 0.dp),
-                trailing = {
-                    TextButton(onClick = onClearAll) {
-                        Text(
-                            "مسح الكل",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
+                trailing = { ClearAllButton(onClick = onClearAll) }
             )
         }
         if (visibleItems.isEmpty()) {
@@ -327,7 +314,7 @@ internal fun MaterialsList(
                         .then(tierAnimateItem())
                         .listItemEntrance(rowIndex)
                 ) {
-                    MaterialRow(
+                    SwipeableMaterialRow(
                         material = m,
                         shape = groupedRowShape(rowIndex, list.lastIndex),
                         onEdit = { onEdit(m) },
@@ -420,7 +407,8 @@ internal fun MaterialRow(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 58.dp)
-                    .padding(start = AppSpace2, end = AppSpace10, top = 5.dp, bottom = 5.dp),
+                    // نهاية الصف: 4dp + 6dp هامش داخلي لمنطقة اللمس (48dp) = 10dp ثابتة حول زر الحذف (36dp).
+                    .padding(start = AppSpace2, end = 4.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val ringColor = if (material.level > 0) tone else MaterialTheme.colorScheme.outlineVariant
@@ -485,16 +473,114 @@ internal fun MaterialRow(
                     text = material.quantityLabel(),
                     color = com.shopmanager.app.ui.common.pillColorForQuantity(material.quantity)
                 )
-                Spacer(Modifier.width(AppSpaceSm))
-                AppActionPill(
-                    height = 36.dp,
-                    actions = listOf(
-                        ActionSpec(Icons.Default.Edit, "تعديل", null, onEdit),
-                        ActionSpec(Icons.Default.Close, "حذف المادة", LocalSemanticColors.current.danger, onDelete)
-                    )
-                )
+                Spacer(Modifier.width(AppSpace2))
+                MaterialDeleteButton(onClick = onDelete)
             }
         }
+    }
+}
+
+/** زر الحذف الدائري (36dp): خلفية حمراء شفافة + أيقونة سلة، ومنطقة لمس 48dp بدون تكبير شكله. */
+@Composable
+private fun MaterialDeleteButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val danger = LocalSemanticColors.current.danger
+    Box(
+        modifier
+            .minimumInteractiveComponentSize()
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(danger.copy(alpha = 0.14f))
+            .clickable(role = Role.Button, onClickLabel = "حذف المادة", onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Outlined.Delete,
+            contentDescription = "حذف المادة",
+            tint = danger,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+/** "مسح الكل" بنفس لغة زر الحذف: كبسولة حمراء شفافة بأيقونة السلة. */
+@Composable
+private fun ClearAllButton(onClick: () -> Unit) {
+    val danger = LocalSemanticColors.current.danger
+    Box(
+        Modifier
+            .minimumInteractiveComponentSize()
+            .height(32.dp)
+            .clip(CircleShape)
+            .background(danger.copy(alpha = 0.14f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Delete, contentDescription = null, tint = danger, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("مسح الكل", color = danger, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/**
+ * صف مادة مع حذف بالسحب. الاتجاه يتبع اتجاه التخطيط (RTL/LTR): السحب عكس اتجاه القراءة
+ * (EndToStart) يزيح البطاقة نحو البداية ويكشف خلفية الحذف الحمراء عند النهاية، حيث يقع زر
+ * الحذف. اتجاه واحد فقط لتقليل الحذف بالخطأ. الحذف فوري والتراجع من الـ Snackbar.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SwipeableMaterialRow(
+    material: Material,
+    shape: Shape,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onToggleImportant: () -> Unit,
+    linePrice: Double? = null,
+    modifier: Modifier = Modifier
+) {
+    val danger = LocalSemanticColors.current.danger
+    val rowFill = MaterialTheme.colorScheme.surfaceContainerHigh
+    val currentOnDelete by rememberUpdatedState(onDelete)
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { it == SwipeToDismissBoxValue.EndToStart },
+        positionalThreshold = { total -> total * 0.4f }
+    )
+    LaunchedEffect(state.currentValue) {
+        if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
+            currentOnDelete()
+            // إذا بقي الصف بعد ثانية ونصف فالحذف لم يتم (خطأ): نُرجع البطاقة لمكانها.
+            delay(1_500)
+            state.reset()
+        }
+    }
+    SwipeToDismissBox(
+        state = state,
+        modifier = modifier.clip(shape),
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(danger.copy(alpha = 0.18f).compositeOver(rowFill))
+                        .padding(horizontal = 22.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Icon(Icons.Outlined.Delete, contentDescription = null, tint = danger, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+    ) {
+        MaterialRow(
+            material = material,
+            shape = shape,
+            onEdit = onEdit,
+            onDelete = onDelete,
+            onToggleImportant = onToggleImportant,
+            linePrice = linePrice
+        )
     }
 }
 

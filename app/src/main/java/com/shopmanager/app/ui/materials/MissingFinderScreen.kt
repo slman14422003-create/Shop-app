@@ -1,5 +1,9 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedContent
 import com.shopmanager.app.ui.common.tierAnimateItem
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -86,8 +90,6 @@ import com.shopmanager.app.ui.common.AppTextField
 import com.shopmanager.app.ui.common.ArabicText
 import com.shopmanager.app.ui.common.GlassSnackbarHost
 import com.shopmanager.app.ui.common.PillBadge
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import com.shopmanager.app.ui.common.avatarColorFor
 import com.shopmanager.app.ui.common.groupedRowShape
 import com.shopmanager.app.ui.theme.LocalSemanticColors
@@ -141,19 +143,16 @@ fun MissingFinderScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
     val fadeInSpec = MotionSpecs.contentTween<Float>()
     val fadeOutSpec = MotionSpecs.listItemFadeOut()
 
+    val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScroll.connection),
         contentWindowInsets = WindowInsets(0.dp),
         snackbarHost = { GlassSnackbarHost(snackbarHost) },
         topBar = {
-            ScreenTopBar(
+            AppTopBar(
                 title = "إيجاد المواد الناقصة",
-                navigation = {
-                    ScreenIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "رجوع",
-                        onClick = onBack
-                    )
-                }
+                scroll = topBarScroll,
+                navigation = { AppTopBarBackButton(onBack) }
             )
         }
     ) { padding ->

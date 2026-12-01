@@ -1,5 +1,12 @@
 package com.shopmanager.app.assistant.ui
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.AppTopBarIconSize
+import com.shopmanager.app.ui.common.TopBarSearch
+import com.shopmanager.app.ui.common.TopBarMenuItem
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -19,7 +26,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,16 +42,12 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.shopmanager.app.ui.common.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -93,7 +95,6 @@ fun AssistantChatScreen(
     val draft by assistant.draft.collectAsStateWithLifecycle()
 
     var input by remember { mutableStateOf("") }
-    var menuOpen by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -120,36 +121,34 @@ fun AssistantChatScreen(
         if (t.isNotEmpty()) { assistant.send(t); input = "" }
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().imePadding().navigationBarsPadding()) {
-        // ---- الترويسة
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع") }
-            RobotAvatar(mood, size = 44.dp, animate = settings.robotAnimation, levelState = voiceLevel)
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text("المساعد المحلي", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    if (thinking) "يفكر…" else "جاهز",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (thinking) AssistantWarnOrange else AssistantSuccessGreen
-                )
-            }
-            IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Filled.Search, contentDescription = "بحث") }
-            Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "المزيد") }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(text = { Text("ما يستطيع المساعد فعله") }, onClick = { menuOpen = false; showHelp = true })
-                    DropdownMenuItem(text = { Text("وضع القائمة الطويلة (صوتي)") }, onClick = { menuOpen = false; assistant.startListMode() })
-                    DropdownMenuItem(text = { Text(if (settings.dryRun) "إيقاف وضع التجربة" else "وضع التجربة بدون تنفيذ") }, onClick = { menuOpen = false; assistant.updateSettings(settings.copy(dryRun = !settings.dryRun)) })
-                    DropdownMenuItem(text = { Text("إعدادات المساعد") }, onClick = { menuOpen = false; onOpenSettings() })
-                    DropdownMenuItem(text = { Text("مسح السجل") }, onClick = { menuOpen = false; confirmClear = true })
-                }
-            }
-        }
-
-        if (searching) OutlinedTextField(
-            query, { query = it }, singleLine = true, placeholder = { Text("ابحث في المحادثة") },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+    val topBarScroll = rememberAppTopBarScroll()
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().navigationBarsPadding().nestedScroll(topBarScroll.connection)) {
+        AppTopBar(
+            title = "المساعد المحلي",
+            subtitle = if (thinking) "يفكر…" else "جاهز",
+            subtitleColor = if (thinking) AssistantWarnOrange else AssistantSuccessGreen,
+            scroll = topBarScroll,
+            avatar = { RobotAvatar(mood, size = AppTopBarIconSize, animate = settings.robotAnimation, levelState = voiceLevel) },
+            navigation = { AppTopBarBackButton(onBack) },
+            search = TopBarSearch(
+                active = searching,
+                onActiveChange = { searching = it },
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = "ابحث في المحادثة"
+            ),
+            menu = listOf(
+                TopBarMenuItem("ما يستطيع المساعد فعله", { showHelp = true }),
+                TopBarMenuItem("وضع القائمة الطويلة (صوتي)", { assistant.startListMode() }),
+                TopBarMenuItem(
+                    if (settings.dryRun) "إيقاف وضع التجربة" else "وضع التجربة بدون تنفيذ",
+                    { assistant.updateSettings(settings.copy(dryRun = !settings.dryRun)) }
+                ),
+                TopBarMenuItem("إعدادات المساعد", onOpenSettings),
+                TopBarMenuItem("مسح السجل", { confirmClear = true })
+            )
         )
+
         if (settings.dryRun) Text(
             "وضع التجربة: لن يُنفَّذ أي شيء", Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelMedium, color = AssistantWarnOrange

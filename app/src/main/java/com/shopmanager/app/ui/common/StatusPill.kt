@@ -96,7 +96,8 @@ class FlashMessage internal constructor(
     val mini: Boolean,
     val actionLabel: String?,
     val onAction: (() -> Unit)?,
-    val onDismiss: (() -> Unit)?
+    val onDismiss: (() -> Unit)?,
+    val holdMs: Long? = null
 )
 
 object Flash {
@@ -152,7 +153,8 @@ object Flash {
         post(
             kindOf(data.visuals.message), data.visuals.message, false, label,
             if (label != null) ({ data.performAction() }) else null,
-            { data.dismiss() }
+            { data.dismiss() },
+            (data.visuals as? TimedUndoVisuals)?.holdMs
         )
     }
 
@@ -162,13 +164,14 @@ object Flash {
 
     private fun post(
         kind: FlashKind, text: String, mini: Boolean,
-        actionLabel: String?, onAction: (() -> Unit)?, onDismiss: (() -> Unit)?
+        actionLabel: String?, onAction: (() -> Unit)?, onDismiss: (() -> Unit)?,
+        holdMs: Long? = null
     ) {
         val old = current
         // BUSY ظاهرة ثم ok/err → تتحوّل نفس الكبسولة (نفس session).
         val transform = old != null && old.kind == FlashKind.BUSY && kind != FlashKind.BUSY && !mini
         counter++
-        val msg = FlashMessage(counter, if (transform) old!!.session else counter, kind, text, mini, actionLabel, onAction, onDismiss)
+        val msg = FlashMessage(counter, if (transform) old!!.session else counter, kind, text, mini, actionLabel, onAction, onDismiss, holdMs)
         if (!transform) old?.onDismiss?.invoke()
         current = msg
     }
@@ -213,7 +216,7 @@ private fun PillSession(msg: FlashMessage, reduce: Boolean) {
 
     LaunchedEffect(msg.id) {
         suspend fun hold() {
-            val ms = when {
+            val ms = msg.holdMs ?: when {
                 msg.mini -> 1300L
                 msg.kind == FlashKind.BUSY -> 40_000L
                 msg.actionLabel != null -> 3500L

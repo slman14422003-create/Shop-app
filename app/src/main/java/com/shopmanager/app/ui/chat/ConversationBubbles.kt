@@ -1,5 +1,9 @@
 package com.shopmanager.app.ui.chat
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarAvatarSize
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.TopBarMenuItem
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -57,7 +61,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -90,8 +93,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.VoiceOverOff
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -166,7 +167,6 @@ import com.shopmanager.app.ui.common.BlurContextMenu
 import com.shopmanager.app.ui.common.BlurMenuAction
 import com.shopmanager.app.ui.common.GlassAlertDialog
 import com.shopmanager.app.ui.common.GlassSnackbarHost
-import com.shopmanager.app.ui.common.ScreenIconButton
 import com.shopmanager.app.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -182,53 +182,17 @@ internal fun ConversationHeader(
     onClear: () -> Unit,
     onSearch: () -> Unit
 ) {
-    val cs = MaterialTheme.colorScheme
-    var menu by remember { mutableStateOf(false) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .height(66.dp)
-            .padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ScreenIconButton(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", onBack)
-        ChatAvatar(name, size = 40.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                name,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = cs.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (status.isNotEmpty()) {
-                Text(
-                    status,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (highlight) LocalSemanticColors.current.success else cs.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-        }
-        Box {
-            ScreenIconButton(Icons.Default.MoreVert, "المزيد", { menu = true })
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text("بحث في المحادثة") },
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                    onClick = { menu = false; onSearch() }
-                )
-                DropdownMenuItem(
-                    text = { Text("مسح المحادثة") },
-                    leadingIcon = { Icon(Icons.Default.DeleteSweep, null) },
-                    onClick = { menu = false; onClear() }
-                )
-            }
-        }
-    }
+    AppTopBar(
+        title = name,
+        subtitle = status.ifEmpty { null },
+        subtitleColor = if (highlight) LocalSemanticColors.current.success else Color.Unspecified,
+        avatar = { ChatAvatar(name, size = AppTopBarAvatarSize) },
+        navigation = { AppTopBarBackButton(onBack) },
+        menu = listOf(
+            TopBarMenuItem("بحث في المحادثة", onSearch, Icons.Default.Search),
+            TopBarMenuItem("مسح المحادثة", onClear, Icons.Default.DeleteSweep)
+        )
+    )
 }
 
 @Composable

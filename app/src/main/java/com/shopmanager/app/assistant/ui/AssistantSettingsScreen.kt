@@ -1,5 +1,9 @@
 package com.shopmanager.app.assistant.ui
 
+import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.AppTopBarBackButton
+import com.shopmanager.app.ui.common.rememberAppTopBarScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Science
@@ -48,8 +52,6 @@ import com.shopmanager.app.assistant.AssistantViewModel
 import com.shopmanager.app.ui.common.AppPillButton
 import com.shopmanager.app.ui.common.AppRowSurface
 import com.shopmanager.app.ui.common.AppScreenPadding
-import com.shopmanager.app.ui.common.ScreenIconButton
-import com.shopmanager.app.ui.common.ScreenTopBar
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** إعدادات المساعد: الاقتراحات الاستباقية، التأكيد الدائم، حركة الروبوت، الرئيسية الجديدة، الأسماء البديلة، مسح السجل. */
@@ -62,10 +64,12 @@ fun AssistantSettingsScreen(assistant: AssistantViewModel, onBack: () -> Unit) {
     val unheard by assistant.unheard.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(
+    val topBarScroll = rememberAppTopBarScroll()
+    Column(Modifier.fillMaxSize().nestedScroll(topBarScroll.connection)) {
+        AppTopBar(
             title = "إعدادات المساعد",
-            navigation = { ScreenIconButton(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", onBack) }
+            scroll = topBarScroll,
+            navigation = { AppTopBarBackButton(onBack) }
         )
         LazyColumn(
             Modifier.fillMaxSize(),
