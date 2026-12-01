@@ -151,6 +151,16 @@ service cloud.firestore {
                     && reqNum(request.resource.data, 'percent', 0, 100000);
     }
 
+    match /deleted_shortage_prices/{id} {
+      allow read: if signedIn();
+      allow delete: if signedIn();
+      allow create, update: if signedIn() && request.resource.data.keys().hasOnly(['name', 'deletedAt', 'pinned'])
+                    && request.resource.data.keys().hasAll(['name', 'deletedAt', 'pinned'])
+                    && reqStr(request.resource.data, 'name', 1, 200)
+                    && reqNum(request.resource.data, 'deletedAt', 0, 9999999999999)
+                    && request.resource.data.pinned is bool;
+    }
+
     match /material_price_history/{id} {
       allow read: if signedIn();
       allow delete: if signedIn();
