@@ -120,7 +120,6 @@ import com.shopmanager.app.ui.theme.AppThemeMode
 import com.shopmanager.app.data.performance.MotionSpecs
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
-private const val PagerParallax = 0.28f
 
 @Composable
 internal fun ShopManagerApp(
@@ -611,7 +610,6 @@ internal fun ShopManagerApp(
                     userScrollEnabled = false,
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
-                    val pagerDir = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
                     // الأداء القوي فقط: عمق بصري أثناء تبديل التبويب — الصفحة المغادِرة/القادمة
                     // تصغر قليلاً وتخفت. كله داخل graphicsLayer (مرحلة الرسم)، وعند السكون
                     // offset = 0 فلا طبقة إضافية. المتوازن والمنخفض: انزلاق خام بلا أي طبقات.
@@ -625,8 +623,6 @@ internal fun ShopManagerApp(
                                 if (!isLowTierForPager) {
                                     val signed = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                                     val off = kotlin.math.abs(signed).coerceIn(0f, 1f)
-                                    val dir = pagerDir
-                                    translationX = signed.coerceIn(-1f, 1f) * size.width * PagerParallax * dir
                                     alpha = 1f - 0.25f * off
                                     compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                                 }
