@@ -603,7 +603,7 @@ internal fun ShopManagerApp(
                     // عالافتراضي (0) لتفادي أي عبء compose/ذاكرة إضافي مو
                     // ضروري - نفس منطق "دعم الوضعين" اللي يحدد isLowTierForPager
                     // نفسها فوق.
-                    beyondViewportPageCount = if (isLowTierForPager) 0 else 1,
+                    beyondViewportPageCount = if (isLowTierForPager) 0 else 3,
                     // REMOVED ("ميزة التنقل بين الشاشات الغيها"): no
                     // finger-drag between tabs anymore — see the class-level
                     // FIX/REMOVED comment above this composable() block.
