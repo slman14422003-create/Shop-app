@@ -153,3 +153,11 @@
 - the 4 cases inside that test do not go through anything changed by items 3-7 (QuantityPhrases returns the list untouched without ارباع/fractions; parseQty change only affects a number before a fraction), so it is likely older than this work; tests were not run in CI since the "ci speed task"
 - change: app/build.gradle.kts testOptions now prints failed-test messages in full (testLogging FULL) so the next log shows which of the 4 cases fails
 - not fixed: need the failure message from the next CI log or the test report
+
+## search + prices screen density task
+- MaterialsHeader (MaterialsListSection.kt) now uses AppTopBar's built-in TopBarSearch (expanding search field with close button, back press closes it, closing clears the query); maxIcons = 4; AppCapsuleSearchField and its round "+" and save button removed from the header; params onAddNew/onSavePrices dropped
+- MaterialsScreen.kt: new searchActive state; initialSearchQuery opens the search; tab BackHandler disabled while search is active; save prices stays on savePricesRequested + barQuickAction (Check icon when unsaved changes, otherwise "+") in ShopManagerApp.kt (unchanged)
+- MaterialsChrome.kt: MaterialsTabButton got optional height and labelStyle params (defaults keep old look for other callers)
+- MaterialsPricesSection.kt: sub-tabs 40dp total with counts in labels; filter button on the same row as the sub-tabs opens an anchored popup (selection toggle + filters with counts, badge with active count); PricesSummaryCard replaced by PricesSummaryLine (one line + 3dp bar hidden at 100%, info icon popup holds the footnote); section titles are stickyHeader with colorScheme.background; PriceRow field width is fixed per screen width (116/132/148dp), currency label hidden while a row is dirty, name maxLines 2, quantity subtitle maxLines 3 with no ellipsis; calculator button, restore button and mask bits untouched
+- shared helpers added in that file: BelowAnchorPositioner, AnchoredPopupCard
+- not compiled here (no gradle offline): verify via ci assembleRelease / testDebugUnitTest
