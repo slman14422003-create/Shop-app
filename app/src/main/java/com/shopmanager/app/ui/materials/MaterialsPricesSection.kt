@@ -63,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
-import com.shopmanager.app.data.materials.DeletedShortage
 import com.shopmanager.app.data.materials.Material
 import com.shopmanager.app.data.materials.MaterialCatalogItem
 import com.shopmanager.app.data.materials.PriceChange
@@ -321,9 +320,7 @@ internal fun PricesList(
     history: Map<String, List<PriceChange>>,
     search: String,
     profitPercents: Map<String, Double> = emptyMap(),
-    onSetProfit: (String, Double?) -> Unit = { _, _ -> },
-    deletedShortages: Map<String, DeletedShortage> = emptyMap(),
-    onDismissDeleted: (String) -> Unit = {}
+    onSetProfit: (String, Double?) -> Unit = { _, _ -> }
 ) {
     var subTab by rememberSaveable { mutableStateOf(1) }
     var mask by rememberSaveable { mutableStateOf(0) }
@@ -334,22 +331,17 @@ internal fun PricesList(
     val currency = AppSettingsState.currencySymbol
     val searching = search.isNotBlank()
     val now = remember(history) { System.currentTimeMillis() }
-    val shortageByName = remember(materials) { materials.groupBy { it.name.trim() } }
-    val ghostNow = remember(deletedShortages, materials, prices) { System.currentTimeMillis() }
-    val ghosts = remember(deletedShortages, shortageByName, prices, ghostNow) {
-        deletedShortages.values.filter { d ->
-            !shortageByName.containsKey(d.name.trim()) && !d.isExpired(ghostNow) && prices.priceOf(d.name) != null
-        }
-    }
-    val ghostByName = remember(ghosts) { ghosts.associateBy { it.name.trim() } }
-    val missing = remember(materials, catalogItems, ghosts) {
-        val catalogByName = catalogItems.associateBy { it.name.trim() }
-        val live = materials
-            .distinctBy { it.name.trim() }
-            .map { m -> catalogByName[m.name.trim()] ?: MaterialCatalogItem(id = m.name, name = m.name) }
-        val liveNames = live.map { it.name.trim() }.toSet()
-        live + ghosts.filter { it.name.trim() !in liveNames }
-            .map { g -> MaterialCatalogItem(id = "del_" + g.name, name = g.name) }
+    // تبويب «الناقصة» مشتق مباشرة من قائمة النواقص (materials): لا نسخة مستقلة ولا سجلات بقايا.
+    // الربط بالقائمة الثابتة يتم بالمعرّف الثابت أولاً ثم بالاسم للبيانات القديمة.
+    val catalogById = remember(catalogItems) { catalogItems.associateBy { it.id } }
+    val catalogByName = remember(catalogItems) { catalogItems.associateBy { it.name.trim() } }
+    fun displayNameOf(m: Material): String =
+        (catalogById[m.itemId] ?: catalogByName[m.name.trim()])?.name?.trim() ?: m.name.trim()
+    val shortageByName = remember(materials, catalogItems) { materials.groupBy { displayNameOf(it) } }
+    val missing = remember(materials, catalogItems) {
+        materials
+            .distinctBy { displayNameOf(it) }
+            .map { m -> catalogById[m.itemId] ?: catalogByName[m.name.trim()] ?: MaterialCatalogItem(id = m.itemId.ifEmpty { m.id }, name = m.name) }
     }
     val source = if (subTab == 0) missing else catalogItems
     val split = rememberSmartSearchSplit(source, search) { it.name }
@@ -548,10 +540,7 @@ internal fun PricesList(
                         inlineProfit = inlineProfit && !selecting,
                         onSetProfit = onSetProfit,
                         requesterFor = requesterFor,
-                        visibleNames = visibleNames,
-                        ghostByName = ghostByName,
-                        ghostNow = ghostNow,
-                        onDismissGhost = onDismissDeleted
+                        visibleNames = visibleNames
                     )
                 }
             }
@@ -1013,10 +1002,7 @@ private fun LazyListScope.priceRows(
     inlineProfit: Boolean = false,
     onSetProfit: (String, Double?) -> Unit = { _, _ -> },
     requesterFor: (String) -> FocusRequester = { FocusRequester() },
-    visibleNames: List<String> = emptyList(),
-    ghostByName: Map<String, DeletedShortage> = emptyMap(),
-    ghostNow: Long = 0L,
-    onDismissGhost: (String) -> Unit = {}
+    visibleNames: List<String> = emptyList()
 ) {
     val list = section.items
     itemsIndexed(list, key = { _, c -> section.key + c.id }, contentType = { _, _ -> "priceRow" }) { rowIndex, item ->
@@ -1043,9 +1029,6 @@ private fun LazyListScope.priceRows(
                     val moved = nextName != null && runCatching { requesterFor(nextName).requestFocus() }.isSuccess
                     if (!moved) focusManager.clearFocus()
                 },
-                ghost = if (item.id.startsWith("del_")) ghostByName[item.name.trim()] else null,
-                ghostNow = ghostNow,
-                onDismissGhost = { onDismissGhost(item.name) }
             )
         }
     }
@@ -1068,10 +1051,7 @@ internal fun PriceRow(
     inlineProfit: Boolean = false,
     onSaveProfit: (Double) -> Unit = {},
     pctRequester: FocusRequester? = null,
-    onPctNext: () -> Unit = {},
-    ghost: DeletedShortage? = null,
-    ghostNow: Long = 0L,
-    onDismissGhost: () -> Unit = {}
+    onPctNext: () -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val semantic = LocalSemanticColors.current
@@ -1161,32 +1141,6 @@ internal fun PriceRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (ghost != null) {
-                    val status = if (ghost.pinned) "محذوفة من النواقص · السعر ثابت"
-                    else "محذوفة من النواقص · تُزال بعد ${Math.ceil(ghost.msLeft(ghostNow) / 3_600_000.0).toInt().coerceAtLeast(1)} ساعة"
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            status,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Spacer(Modifier.width(AppSpaceSm))
-                        Text(
-                            "إزالة",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.error,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = onDismissGhost)
-                                .padding(horizontal = AppSpaceSm, vertical = 2.dp)
-                        )
-                    }
-                }
                 if (shortageRows.isNotEmpty()) {
                     val qty = shortageRows.joinToString(" + ") { it.quantityLabel() }
                     val total = if (effective == null) null

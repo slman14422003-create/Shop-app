@@ -33,7 +33,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.shopmanager.app.data.FirebaseModule
 import com.shopmanager.app.data.backup.DailyBackupWorker
-import com.shopmanager.app.data.materials.DeletedShortageCleanupWorker
 import com.shopmanager.app.data.notifications.OverdueDebtsWorker
 import com.shopmanager.app.data.notifications.BackgroundSyncWorker
 import com.shopmanager.app.data.notifications.BatteryOptimizationHelper
@@ -237,7 +236,7 @@ class MainActivity : FragmentActivity() {
                 // (see DailyBackupWorker/BackupManager).
                 runCatching { DailyBackupWorker.schedule(applicationContext) }
                 runCatching { OverdueDebtsWorker.schedule(applicationContext) }
-                runCatching { DeletedShortageCleanupWorker.schedule(applicationContext) }
+                runCatching { androidx.work.WorkManager.getInstance(applicationContext).cancelUniqueWork("shop_manager_deleted_shortage_cleanup") }
 
                 // "الإشعارات لا تأتي في الخلفية": يشغّل مراقب تغييرات الأجهزة الأخرى
                 // (والخدمة الأمامية إذا كانت "المزامنة الفورية" مفعّلة) — مكان واحد

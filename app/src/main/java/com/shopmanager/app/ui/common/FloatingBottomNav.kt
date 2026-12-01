@@ -1,6 +1,17 @@
 package com.shopmanager.app.ui.common
 
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.graphicsLayer
 
 import androidx.compose.animation.AnimatedVisibility
@@ -308,30 +319,47 @@ data class BottomNavTab(
     val icon: ImageVector,
     val selectedIcon: ImageVector,
     val label: String,
-    val page: Int
+    val page: Int,
+    /** true: تُعرض الشارة نقطة صغيرة فقط (الدردشة) بدل الرقم. */
+    val dotBadge: Boolean = false
 )
 
 private val BottomNavTabs = listOf(
     BottomNavTab(Icons.Outlined.Home, Icons.Filled.Home, "الرئيسية", 0),
     BottomNavTab(Icons.Outlined.AttachMoney, Icons.Filled.AttachMoney, "الديون", 1),
     BottomNavTab(Icons.Outlined.Inventory2, Icons.Filled.Inventory2, "المواد", 2),
-    BottomNavTab(Icons.Outlined.Forum, Icons.Filled.Forum, "الدردشة", 3)
+    BottomNavTab(Icons.Outlined.Forum, Icons.Filled.Forum, "الدردشة", 3, dotBadge = true)
 )
 
-private val BarHeight = 64.dp
+private val BarHeight = 60.dp
 private val BarHairline = 0.5.dp
 private val BadgeRed = Color(0xFFFF3B30)
+private val ActionSlotWidth = 60.dp
+private const val ActiveTabWeight = 2.3f
+
+/** رقم التبويب تحت نقطة اللمس أفقياً حسب أوزان العرض الحالية (النشط أعرض). */
+private fun tabIndexAt(x: Float, width: Float, rtl: Boolean, selectedIndex: Int): Int {
+    val count = BottomNavTabs.size
+    val from = (if (rtl) width - x else x).coerceIn(0f, width)
+    val total = (count - 1) + ActiveTabWeight
+    var acc = 0f
+    for (i in 0 until count) {
+        acc += (if (i == selectedIndex) ActiveTabWeight else 1f) / total * width
+        if (from <= acc) return i
+    }
+    return count - 1
+}
 
 /**
- * شريط تنقل بأسلوب iOS:
- * - تبويبات متساوية العرض، أيقونة فوق تسمية 10sp؛ Outlined عند عدم التحديد وFilled عند التحديد.
- * - "عدسة" منزلقة خلف التبويب المحدد (graphicsLayer translationX، تراعي RTL): نابض في HIGH
- *   وtween 150ms في LOW. السحب الأفقي على الشريط يبدّل التبويب والعدسة تتبع الإصبع.
- * - أيقونة تتصغر 0.88 عند الضغط وتكبر 1.06 عند التحديد (غير LOW)، واهتزاز عند تغيّر التبويب.
- * - شارات حمراء ([badges]: رقم الصفحة ← العدد).
- * - الضغط على التبويب المحدد ينادي [onReselect] (للعودة لأعلى القائمة).
- * - [quickAction] زر دائري بجانب الكبسولة وبنفس ارتفاعها.
- * - [hidden]: ينزلق الشريط خارج الشاشة (كل المستويات) دون تغيير حجمه في التخطيط.
+ * شريط التنقل السفلي: كبسولة واحدة تضم كل شيء.
+ * - التبويب النشط وحده يعرض الأيقونة + الاسم داخل خلفية مدوّرة ناعمة؛ غير النشطة أيقونات فقط.
+ * - زر الإضافة ([quickAction]) مدمج داخل نفس الكبسولة عند الطرف، بنفس ارتفاعها، يفصله فاصل عمودي رفيع،
+ *   وتتغير أيقونته ووظيفته حسب التبويب النشط (ويختفي بحركة ناعمة إن لم يكن للتبويب إجراء).
+ * - الشارات ([badges]) في الزاوية العلوية للأيقونة صغيرة ولا تغطي مركزها؛ الدردشة نقطة فقط،
+ *   وغيرها الرقم الفعلي (9+ عند التجاوز).
+ * - السحب الأفقي على الشريط يبدّل التبويب، والضغط على التبويب المحدد ينادي [onReselect].
+ * - يطفو فوق منطقة إيماءات النظام ويحترم الحواف الآمنة (Safe Area) جانبياً وسفلياً.
+ * - [hidden]: ينزلق الشريط خارج الشاشة دون تغيير حجمه في التخطيط.
  */
 @Composable
 fun AppBottomBar(
@@ -351,207 +379,118 @@ fun AppBottomBar(
     )
     var lastQuick by remember { mutableStateOf<QuickAction?>(null) }
     LaunchedEffect(quickAction) { if (quickAction != null) lastQuick = quickAction }
+    val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    val sizeSpec: FiniteAnimationSpec<IntSize> = if (reduce) snap() else MotionSpecs.contentTween()
+    val fadeSpec: FiniteAnimationSpec<Float> = if (reduce) snap() else MotionSpecs.contentTween()
 
-    Row(
+    Box(
         modifier
             .fillMaxWidth()
             .graphicsLayer {
                 // يُقرأ في مرحلة الرسم فقط؛ يزيح الشريط بحجمه + هامش النظام السفلي.
                 translationY = (size.height + 24.dp.toPx()) * hide.value
             }
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .windowInsetsPadding(safeInsets)
+            .padding(start = AppScreenPadding, end = AppScreenPadding, top = 8.dp, bottom = 12.dp)
     ) {
-        BottomCapsule(
-            selectedPage = selectedPage,
-            onSelectPage = onSelectPage,
-            onReselect = onReselect,
-            badges = badges,
-            modifier = Modifier.weight(1f)
-        )
-        AnimatedVisibility(
-            visible = quickAction != null,
-            enter = if (reduce) EnterTransition.None else
-                fadeIn(MotionSpecs.contentTween()) + scaleIn(MotionSpecs.contentTween(), initialScale = 0.6f),
-            exit = if (reduce) ExitTransition.None else
-                fadeOut(MotionSpecs.contentTween()) + scaleOut(MotionSpecs.contentTween(), targetScale = 0.6f)
+        val cs = MaterialTheme.colorScheme
+        val shape = RoundedCornerShape(BarHeight / 2)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(BarHeight)
+                .clip(shape)
+                .background(cs.surfaceContainerHigh)
+                .border(BarHairline, cs.outlineVariant, shape),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            lastQuick?.let { GlassCircleButton(it) }
+            BottomTabsRow(
+                selectedPage = selectedPage,
+                onSelectPage = onSelectPage,
+                onReselect = onReselect,
+                badges = badges,
+                modifier = Modifier.weight(1f)
+            )
+            AnimatedVisibility(
+                visible = quickAction != null,
+                enter = fadeIn(fadeSpec) + expandHorizontally(sizeSpec),
+                exit = fadeOut(fadeSpec) + shrinkHorizontally(sizeSpec)
+            ) {
+                Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(26.dp)
+                            .background(cs.outlineVariant)
+                    )
+                    lastQuick?.let { CapsuleAction(it) }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun GlassBackground(shape: androidx.compose.ui.graphics.Shape, modifier: Modifier = Modifier) {
-    Box(modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh))
-}
-
-@Composable
-private fun BottomCapsule(
+private fun BottomTabsRow(
     selectedPage: Int,
     onSelectPage: (Int) -> Unit,
     onReselect: (Int) -> Unit,
     badges: Map<Int, Int>,
     modifier: Modifier = Modifier
 ) {
-    val cs = MaterialTheme.colorScheme
-    val accent = appAccent()
     val reduce = MotionSpecs.reduceMotion()
-    val rich = LocalPerformanceTier.current.allowsRichMotion && !reduce
     val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val dirSign = if (rtl) -1f else 1f
-    val count = BottomNavTabs.size
-    val shape = RoundedCornerShape(BarHeight / 2)
     val selectedIndex = BottomNavTabs.indexOfFirst { it.page == selectedPage }.coerceAtLeast(0)
-
-    // أثناء السحب: الموضع في حالة بسيطة (بلا coroutine لكل حدث). الـ Animatable للإفلات والنقر فقط.
-    val lens = remember { Animatable(selectedIndex.toFloat()) }
-    val dragPosition = remember { mutableFloatStateOf(selectedIndex.toFloat()) }
-    val stretch = remember { mutableFloatStateOf(0f) }
-    val stretchDirection = remember { mutableFloatStateOf(1f) }
-    var dragging by remember { mutableStateOf(false) }
-    var lensTarget by remember { mutableIntStateOf(selectedIndex) }
-    val lensSpec = MotionSpecs.lensSpring()
-    LaunchedEffect(selectedIndex) { lensTarget = selectedIndex }
-    LaunchedEffect(lensTarget, dragging, reduce) {
-        if (!dragging) {
-            if (reduce) lens.snapTo(lensTarget.toFloat()) else lens.animateTo(lensTarget.toFloat(), lensSpec)
-        }
-    }
-    // التمدد يخمد تدريجياً إذا توقف الإصبع، ويعود للصفر عند الإفلات.
-    LaunchedEffect(dragging) {
-        if (dragging) {
-            while (true) {
-                withFrameNanos { }
-                if (stretch.floatValue > 0f) {
-                    stretch.floatValue = (stretch.floatValue * 0.85f).takeIf { it > 0.002f } ?: 0f
-                }
-            }
-        } else if (stretch.floatValue > 0f) {
-            animate(stretch.floatValue, 0f, animationSpec = tween(MotionSpecs.fastMs)) { v, _ ->
-                stretch.floatValue = v
-            }
-        }
-    }
-    val dragAmount = animateFloatAsState(
-        targetValue = if (dragging && rich) 1f else 0f,
-        animationSpec = if (reduce) snap() else tween(MotionSpecs.fastMs),
-        label = "bottomNavDragAmount"
-    )
-    val lensPosition: () -> Float = { if (dragging) dragPosition.floatValue else lens.value }
-
     val currentSelected by rememberUpdatedState(selectedIndex)
     val currentOnSelect by rememberUpdatedState(onSelectPage)
 
-    BoxWithConstraints(
+    Row(
         modifier
-            .height(BarHeight)
-            .border(BarHairline, cs.outlineVariant, shape)
-    ) {
-        val tabWidth = maxWidth / count
-        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
-        val tabWidthPx = widthPx / count
-
-        GlassBackground(shape, Modifier.matchParentSize())
-
-        // العدسة الزجاجية خلف التبويب المحدد.
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .padding(vertical = 6.dp, horizontal = 4.dp)
-                .width(tabWidth - 8.dp)
-                .fillMaxHeight()
-                .graphicsLayer {
-                    translationX = lensPosition() * tabWidthPx * dirSign
-                    val s = stretch.floatValue
-                    scaleX = 1f + s
-                    scaleY = 1f - s * 0.5f
-                    // الحافة الخلفية ثابتة فيمتد الطرف الأمامي باتجاه السحب.
-                    transformOrigin = TransformOrigin(if (stretchDirection.floatValue > 0f) 0f else 1f, 0.5f)
-                }
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.16f).compositeOver(cs.surfaceContainerHigh))
-                .border(BarHairline, accent.copy(alpha = 0.35f), CircleShape)
-        )
-
-        Row(
-            Modifier
-                .matchParentSize()
-                .pointerInput(count, tabWidthPx, rtl, rich) {
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            dragPosition.floatValue = lens.value
-                            dragging = true
-                        },
-                        onDragEnd = {
-                            val released = dragPosition.floatValue
-                            val target = released.roundToInt().coerceIn(0, count - 1)
-                            scope.launch {
-                                lens.snapTo(released)
-                                lensTarget = target
-                                dragging = false
-                            }
-                            if (target != currentSelected) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                currentOnSelect(BottomNavTabs[target].page)
-                            }
-                        },
-                        onDragCancel = {
-                            val released = dragPosition.floatValue
-                            scope.launch {
-                                lens.snapTo(released)
-                                lensTarget = currentSelected
-                                dragging = false
-                            }
-                        },
-                        onHorizontalDrag = { change, dragAmountPx ->
-                            change.consume()
-                            val x = change.position.x.coerceIn(0f, size.width.toFloat())
-                            val fromStart = if (rtl) size.width - x else x
-                            val fraction = (fromStart / tabWidthPx - 0.5f).coerceIn(0f, (count - 1).toFloat())
-                            val before = dragPosition.floatValue.roundToInt()
-                            dragPosition.floatValue = fraction
-                            if (rich && dragAmountPx != 0f) {
-                                stretchDirection.floatValue = dragAmountPx.sign
-                                val wanted = (abs(dragAmountPx) / tabWidthPx * 1.6f).coerceAtMost(0.18f)
-                                stretch.floatValue = maxOf(stretch.floatValue, wanted)
-                            }
-                            if (fraction.roundToInt() != before) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                        }
-                    )
-                },
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BottomNavTabs.forEachIndexed { index, tab ->
-                val selected = selectedPage == tab.page
-                BottomNavItem(
-                    tab = tab,
-                    selected = selected,
-                    badge = badges[tab.page] ?: 0,
-                    onClick = {
-                        if (selected) {
-                            onReselect(tab.page)
-                        } else {
+            .fillMaxHeight()
+            .padding(horizontal = 5.dp)
+            .pointerInput(rtl) {
+                var hover = -1
+                detectHorizontalDragGestures(
+                    onDragStart = { hover = currentSelected },
+                    onDragEnd = {
+                        if (hover >= 0 && hover != currentSelected) currentOnSelect(BottomNavTabs[hover].page)
+                    },
+                    onDragCancel = { hover = -1 },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val idx = tabIndexAt(change.position.x, size.width.toFloat(), rtl, currentSelected)
+                        if (idx != hover) {
+                            hover = idx
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectPage(tab.page)
                         }
-                    },
-                    neighborScale = {
-                        // التصغير على الأيقونات المجاورة للعدسة فقط (مسافة تبويب واحد تقريباً).
-                        val distance = abs(index - lensPosition())
-                        val near = (1f - abs(distance - 1f)).coerceIn(0f, 1f)
-                        1f - 0.1f * near * dragAmount.value
-                    },
-                    modifier = Modifier.weight(1f)
+                    }
                 )
-            }
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BottomNavTabs.forEach { tab ->
+            val selected = selectedPage == tab.page
+            val tabWeight by animateFloatAsState(
+                targetValue = if (selected) ActiveTabWeight else 1f,
+                animationSpec = if (reduce) snap() else MotionSpecs.contentTween(),
+                label = "bottomTabWeight"
+            )
+            BottomNavItem(
+                tab = tab,
+                selected = selected,
+                badge = badges[tab.page] ?: 0,
+                onClick = {
+                    if (selected) {
+                        onReselect(tab.page)
+                    } else {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectPage(tab.page)
+                    }
+                },
+                modifier = Modifier.weight(tabWeight)
+            )
         }
     }
 }
@@ -562,22 +501,16 @@ private fun BottomNavItem(
     selected: Boolean,
     badge: Int,
     onClick: () -> Unit,
-    neighborScale: () -> Float,
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
     val reduce = MotionSpecs.reduceMotion()
     val high = LocalPerformanceTier.current.allowsRichMotion && !reduce
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val accent = appAccent()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val iconScale = animateFloatAsState(
-        targetValue = when {
-            !high -> 1f
-            pressed -> 0.88f
-            selected -> 1.06f
-            else -> 1f
-        },
+        targetValue = if (high && pressed) 0.9f else 1f,
         animationSpec = MotionSpecs.quickSpring(),
         label = "bottomNavIconScale"
     )
@@ -594,12 +527,19 @@ private fun BottomNavItem(
             badgeScale.snapTo(1f)
         }
     }
-    val tint = if (selected) appAccent() else cs.onSurfaceVariant
+    val base = cs.surfaceContainerHigh
+    val pillColor by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.16f).compositeOver(base) else base,
+        animationSpec = if (reduce) snap() else MotionSpecs.contentTween(),
+        label = "bottomNavPill"
+    )
+    val tint = if (selected) accent else cs.onSurfaceVariant
+    val sizeSpec: FiniteAnimationSpec<IntSize> = if (reduce) snap() else MotionSpecs.contentTween()
+    val fadeSpec: FiniteAnimationSpec<Float> = if (reduce) snap() else MotionSpecs.contentTween()
 
     Box(
         modifier
             .fillMaxHeight()
-            .heightIn(min = 48.dp)
             .selectable(
                 selected = selected,
                 role = Role.Tab,
@@ -608,17 +548,23 @@ private fun BottomNavItem(
                 onClick = onClick
             )
             .semantics {
-                contentDescription = if (badge > 0) "${tab.label}، $badge" else tab.label
+                contentDescription = if (badge > 0 && !tab.dotBadge) "${tab.label}، $badge" else tab.label
             },
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(vertical = 6.dp, horizontal = 2.dp)
+                .clip(CircleShape)
+                .background(pillColor),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
-                Modifier.graphicsLayer {
-                    val scale = iconScale.value * neighborScale()
-                    scaleX = scale
-                    scaleY = scale
-                }
+                Modifier
+                    .size(24.dp)
+                    .graphicsLayer { scaleX = iconScale.value; scaleY = iconScale.value }
             ) {
                 Icon(
                     imageVector = if (selected) tab.selectedIcon else tab.icon,
@@ -626,52 +572,83 @@ private fun BottomNavItem(
                     tint = tint,
                     modifier = Modifier.size(24.dp)
                 )
-                if (badge > 0) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = (if (rtl) -9 else 9).dp, y = (-6).dp)
-                            .graphicsLayer { scaleX = badgeScale.value; scaleY = badgeScale.value }
-                            .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                            .clip(CircleShape)
-                            .background(BadgeRed)
-                            .border(1.dp, cs.surfaceContainerHigh, CircleShape)
-                            .padding(horizontal = 4.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            if (badge > 99) "99+" else badge.toString(),
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
+                if (badge > 0) TabBadge(count = badge, dot = tab.dotBadge, scale = { badgeScale.value })
             }
-            Spacer(Modifier.height(2.dp))
+            AnimatedVisibility(
+                visible = selected,
+                enter = fadeIn(fadeSpec) + expandHorizontally(sizeSpec),
+                exit = fadeOut(fadeSpec) + shrinkHorizontally(sizeSpec)
+            ) {
+                Text(
+                    tab.label,
+                    color = tint,
+                    fontSize = 12.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.padding(start = 6.dp, end = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * شارة صغيرة في الزاوية العلوية للأيقونة (خارج مركزها): نقطة للدردشة، ورقم مدمج لغيرها (9+ عند التجاوز).
+ */
+@Composable
+private fun BoxScope.TabBadge(count: Int, dot: Boolean, scale: () -> Float) {
+    val cs = MaterialTheme.colorScheme
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val outward = if (rtl) -1 else 1
+    if (dot) {
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = (4 * outward).dp, y = (-3).dp)
+                .graphicsLayer { scaleX = scale(); scaleY = scale() }
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(BadgeRed)
+                .border(1.5.dp, cs.surfaceContainerHigh, CircleShape)
+        )
+    } else {
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = (7 * outward).dp, y = (-6).dp)
+                .graphicsLayer { scaleX = scale(); scaleY = scale() }
+                .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                .clip(CircleShape)
+                .background(BadgeRed)
+                .border(1.5.dp, cs.surfaceContainerHigh, CircleShape)
+                .padding(horizontal = 3.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
-                tab.label,
-                color = tint,
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                if (count > 9) "9+" else count.toString(),
+                color = Color.White,
+                fontSize = 9.sp,
+                lineHeight = 11.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                textAlign = TextAlign.Center
             )
         }
     }
 }
 
-/** زر الإضافة السريع: دائرة زجاجية بجانب الكبسولة وبنفس ارتفاعها، يحلّ محل الزر العائم في الزاوية. */
+/** زر الإضافة داخل الكبسولة: بنفس ارتفاعها، أيقونته ووظيفته تتبدلان بحركة ناعمة حسب التبويب. */
 @OptIn(androidx.compose.animation.ExperimentalAnimationApi::class)
 @Composable
-private fun GlassCircleButton(action: QuickAction) {
+private fun CapsuleAction(action: QuickAction) {
     val cs = MaterialTheme.colorScheme
     val reduce = MotionSpecs.reduceMotion()
     val high = LocalPerformanceTier.current.allowsRichMotion && !reduce
     val haptics = LocalHapticFeedback.current
+    val accent = appAccent()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(
@@ -681,10 +658,8 @@ private fun GlassCircleButton(action: QuickAction) {
     )
     Box(
         Modifier
-            .size(BarHeight)
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .border(BarHairline, cs.outlineVariant, CircleShape)
-            .clip(CircleShape)
+            .width(ActionSlotWidth)
+            .fillMaxHeight()
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -697,37 +672,45 @@ private fun GlassCircleButton(action: QuickAction) {
             ),
         contentAlignment = Alignment.Center
     ) {
-        GlassBackground(CircleShape, Modifier.matchParentSize())
-        // دوران + crossfade عند التحول بين + و ✓ (LOW: تلاشٍ فقط).
-        val iconSpec = MotionSpecs.contentTween<Float>()
-        AnimatedContent(
-            targetState = action.icon,
-            transitionSpec = {
-                if (reduce) EnterTransition.None togetherWith ExitTransition.None
-                else fadeIn(iconSpec) togetherWith fadeOut(iconSpec)
-            },
-            contentAlignment = Alignment.Center,
-            label = "bottomQuickIcon"
-        ) { icon ->
-            val rotation = transition.animateFloat(
-                transitionSpec = { if (reduce) snap() else iconSpec },
-                label = "bottomQuickRotation"
-            ) { state ->
-                when {
-                    !high -> 0f
-                    state == androidx.compose.animation.EnterExitState.PreEnter -> -90f
-                    state == androidx.compose.animation.EnterExitState.PostExit -> 90f
-                    else -> 0f
+        Box(
+            Modifier
+                .size(BarHeight - 14.dp)
+                .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.16f).compositeOver(cs.surfaceContainerHigh)),
+            contentAlignment = Alignment.Center
+        ) {
+            // دوران + crossfade عند التحول بين + و ✓ (LOW: تلاشٍ فقط).
+            val iconSpec = MotionSpecs.contentTween<Float>()
+            AnimatedContent(
+                targetState = action.icon,
+                transitionSpec = {
+                    if (reduce) EnterTransition.None togetherWith ExitTransition.None
+                    else fadeIn(iconSpec) togetherWith fadeOut(iconSpec)
+                },
+                contentAlignment = Alignment.Center,
+                label = "bottomQuickIcon"
+            ) { icon ->
+                val rotation = transition.animateFloat(
+                    transitionSpec = { if (reduce) snap() else iconSpec },
+                    label = "bottomQuickRotation"
+                ) { state ->
+                    when {
+                        !high -> 0f
+                        state == androidx.compose.animation.EnterExitState.PreEnter -> -90f
+                        state == androidx.compose.animation.EnterExitState.PostExit -> 90f
+                        else -> 0f
+                    }
                 }
+                Icon(
+                    icon,
+                    contentDescription = action.contentDescription,
+                    tint = accent,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .graphicsLayer { rotationZ = rotation.value }
+                )
             }
-            Icon(
-                icon,
-                contentDescription = action.contentDescription,
-                tint = appAccent(),
-                modifier = Modifier
-                    .size(26.dp)
-                    .graphicsLayer { rotationZ = rotation.value }
-            )
         }
     }
 }

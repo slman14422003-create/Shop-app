@@ -2,7 +2,9 @@ package com.shopmanager.app.ui.materials
 
 import com.shopmanager.app.data.history.WriteErrorLog
 import com.shopmanager.app.data.materials.level
-import com.shopmanager.app.data.materials.DeletedShortage
+import com.shopmanager.app.data.materials.PriceRecord
+import com.shopmanager.app.data.materials.resolvePrices
+import com.shopmanager.app.data.materials.stableItemIdFor
 import com.shopmanager.app.data.materials.priceOf
 import com.shopmanager.app.data.retryOnError
 import android.app.Application
@@ -98,7 +100,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         }
         .retryOnError { _hasSyncError.value = true }
 
-    private val pricesFlow = repo.listenPrices()
+    private val pricesFlow = repo.listenPriceRecords()
         .distinctUntilChanged()
         .onEach {
             _hasSyncError.value = false
@@ -108,20 +110,27 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         }
         .retryOnError { _hasSyncError.value = true }
 
+    @Volatile private var latestRecords: List<PriceRecord> = emptyList()
+    private val catalogLoaded = MutableStateFlow(false)
+
+    private val catalogFlow = repo.listenCatalog()
+        .distinctUntilChanged()
+        .onEach { catalogLoaded.value = true }
+        .retryOnError { }
+
+    val catalog: StateFlow<List<MaterialCatalogItem>> = catalogFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // Same fix as DebtsViewModel.uiState: debounce the cache→server settle
     // burst on cold start so the dashboard's "قائمة النواقص" counter counts
     // up once to the real total instead of jittering through partial ones.
     // PERF: التجميع (groupBy/sum) والـdebounce وآثار onEach تجري على Dispatchers.Default
     // لا على الخيط الرئيسي (مجال viewModelScope)، فلا تأكل وقت الرسم على الهواتف الضعيفة.
-    val uiState: StateFlow<MaterialsUiState> = combine(materialsFlow, pricesFlow) { materials, prices ->
-        MaterialsUiState(materials = materials, prices = prices, isLoading = false)
+    val uiState: StateFlow<MaterialsUiState> = combine(materialsFlow, pricesFlow, catalog) { materials, records, cat ->
+        latestRecords = records
+        MaterialsUiState(materials = materials, prices = resolvePrices(records, cat, materials), isLoading = false)
     }.debounce(200).flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MaterialsUiState())
-
-    val catalog: StateFlow<List<MaterialCatalogItem>> = repo.listenCatalog()
-        .distinctUntilChanged()
-        .retryOnError { }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val finderStore = LearningHub.store(application)
     private val usage = LearningHub.usage(application)
@@ -132,16 +141,8 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         .retryOnError { }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    /** مواد ناقصة محذوفة ما زال سعرها ظاهراً في تبويب "الناقصة" (24 ساعة أو حتى يُعدَّل السعر). */
-    val deletedShortages: StateFlow<Map<String, DeletedShortage>> = repo.listenDeletedShortages()
-        .distinctUntilChanged()
-        .retryOnError { }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
-
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            try { repo.purgeExpiredDeletedShortages() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
-        }
+        observeBackfillItemIds()
         viewModelScope.launch(LearningHub.io) {
             finderStore.preload()
             usage.preload()
@@ -386,9 +387,8 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 // after the whole suspend call returns — closes the race
                 // where the live listener could fire first and notify this
                 // same device about the material it just added.
-                val newId = repo.addMaterial(name, quantity, unit, section.value, notes) { id -> markWrittenHere(id, name, quantity, unit) }
+                val newId = repo.addMaterial(name, quantity, unit, section.value, notes, itemIdFor(name)) { id -> markWrittenHere(id, name, quantity, unit) }
                 if (level > 0) repo.setPriority(newId, level, topOrder)
-                releaseDeletedShortages(listOf(name))
                 learn(name, quantity, unit, level > 0)
                 _message.value = "تمت إضافة النقص بنجاح"
                 InstantBackupWorker.requestNow(getApplication())
@@ -415,11 +415,10 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                     continue
                 }
                 try {
-                    val id = repo.addMaterial(p.name, p.quantity, p.unit, section.value, p.notes) { newId ->
+                    val id = repo.addMaterial(p.name, p.quantity, p.unit, section.value, p.notes, itemIdFor(p.name)) { newId ->
                         markWrittenHere(newId, p.name, p.quantity, p.unit)
                     }
                     if (p.important) repo.setImportant(id, true, baseOrder - ok)
-                    releaseDeletedShortages(listOf(p.name))
                     learn(p.name, p.quantity, p.unit, p.important, batchId)
                     ok++
                 } catch (e: Exception) {
@@ -442,8 +441,13 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         findDuplicate(name, exceptId = id)?.let { _message.value = duplicateMessage(it); onDone(false); return }
         viewModelScope.launch {
             try {
+                val oldRow = uiState.value.materials.firstOrNull { it.id == id }
+                val rowItemId = oldRow?.itemId?.ifEmpty { id } ?: id
                 markWrittenHere(id, name, quantity, unit)
                 repo.updateMaterial(id, name, quantity, unit, section.value, notes)
+                if (oldRow != null && oldRow.name.trim() != name.trim()) {
+                    try { repo.renameItemRecords(oldRow.name, name, rowItemId) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+                }
                 _message.value = "تم تعديل النقص بنجاح"
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
@@ -455,35 +459,36 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /** يُبقي سعر المادة المحذوفة ظاهراً في "الناقصة" (سجل مستقل باسم المادة). */
-    private suspend fun keepDeletedShortages(removed: List<Material>) {
-        val state = uiState.value
-        val removedIds = removed.map { it.id }.toSet()
-        val remaining = state.materials.filter { it.id !in removedIds }.map { it.name.trim() }.toSet()
-        val names = removed.map { it.name.trim() }
-            .filter { it.isNotEmpty() && it !in remaining && state.prices.priceOf(it) != null }
-            .distinct()
-        if (names.isEmpty()) return
-        try { repo.markDeletedShortages(names) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
-    }
+    private fun itemIdFor(name: String): String =
+        stableItemIdFor(name, catalog.value, uiState.value.materials, latestRecords)
 
-    private suspend fun releaseDeletedShortages(names: Collection<String>) {
-        val known = deletedShortages.value
-        val hit = names.map { it.trim() }.filter { known.containsKey(it) }
-        if (hit.isEmpty()) return
-        try { repo.clearDeletedShortages(hit) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
-    }
-
-    private suspend fun pinDeletedShortagesFor(names: Collection<String>) {
-        val known = deletedShortages.value
-        val hit = names.mapNotNull { known[it.trim()] }.filter { !it.pinned }
-        if (hit.isEmpty()) return
-        try { repo.pinDeletedShortages(hit) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
-    }
-
-    fun dismissDeletedShortage(name: String) {
-        viewModelScope.launch {
-            try { repo.clearDeletedShortages(listOf(name)) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+    /**
+     * ترحيل آمن مرة لكل جلسة: يكتب المعرّف الثابت على مواد النواقص وسجلات الأسعار القديمة
+     * التي لا تملكه (إضافة حقل فقط — لا حذف ولا تغيير لأي سعر). ينتظر وصول القائمة الثابتة
+     * حتى يُربط كل شيء بمعرّف القائمة الثابتة إن وُجد.
+     */
+    private fun observeBackfillItemIds() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val (st, cat, _) = combine(uiState, catalog, catalogLoaded) { u, c, l -> Triple(u, c, l) }
+                    .first { (u, _, l) -> !u.isLoading && l }
+                val records = latestRecords
+                val matUpdates = HashMap<String, String>()
+                for (m in st.materials) if (m.itemId.isEmpty() && m.id.isNotBlank()) {
+                    val id = stableItemIdFor(m.name, cat, emptyList(), records).ifEmpty { m.id }
+                    matUpdates[m.id] = id
+                }
+                if (matUpdates.isNotEmpty()) repo.backfillMaterialItemIds(matUpdates)
+                val withIds = st.materials.map { m -> if (m.itemId.isEmpty()) m.copy(itemId = matUpdates[m.id].orEmpty()) else m }
+                val priceUpdates = HashMap<String, String>()
+                for (r in records) if (r.itemId.isEmpty()) {
+                    val id = stableItemIdFor(r.name, cat, withIds, emptyList())
+                    if (id.isNotEmpty()) priceUpdates[r.name] = id
+                }
+                if (priceUpdates.isNotEmpty()) repo.backfillPriceItemIds(priceUpdates)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
         }
     }
 
@@ -500,7 +505,6 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 markDeletedHere(ids)
                 if (ids.size == 1) repo.deleteMaterial(ids[0]) else repo.deleteMaterials(ids)
-                keepDeletedShortages(removed)
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
@@ -520,7 +524,6 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 back.forEach { markWrittenHere(it.id, it.name, it.quantity, it.unit) }
                 repo.restoreMaterials(back)
-                try { repo.clearDeletedShortages(back.map { it.name }) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -588,8 +591,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     fun setPrice(materialName: String, price: Double) {
         viewModelScope.launch {
             try {
-                repo.setPrice(materialName, price)
-                pinDeletedShortagesFor(listOf(materialName))
+                repo.setPrice(materialName, price, itemIdFor(materialName))
                 _message.value = "تم حفظ السعر"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
@@ -604,8 +606,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         if (prices.isEmpty()) return
         viewModelScope.launch {
             try {
-                repo.setPrices(prices)
-                pinDeletedShortagesFor(prices.keys)
+                repo.setPrices(prices, prices.keys.associateWith { itemIdFor(it) })
                 _message.value = if (prices.size == 1) "تم حفظ السعر" else "تم حفظ ${prices.size} أسعار"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
@@ -662,6 +663,16 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                     return@launch
                 }
                 repo.updateCatalogItem(id, newName, group)
+                if (newName.trim() != currentName.trim()) {
+                    val linked = uiState.value.materials
+                        .filter { it.itemId == id || (it.itemId.isEmpty() && it.name.trim() == currentName.trim()) }
+                        .map { it.id }
+                    if (linked.isNotEmpty()) {
+                        uiState.value.materials.filter { it.id in linked }.forEach { markWrittenHere(it.id, newName, it.quantity, it.unit) }
+                        try { repo.renameMaterialRows(linked, newName) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+                    }
+                    try { repo.renameItemRecords(currentName, newName, id) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+                }
                 if (newName != currentName) {
                     finderStore.rename(currentName, newName) { learnVersion.update { it + 1 } }
                 }

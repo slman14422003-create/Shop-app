@@ -71,7 +71,8 @@ data class Material(
     // whatever manual order already exists, exactly like being appended to
     // a list. Marking a material important reassigns this to one less than
     // the current minimum, which is what actually moves it to the top.
-    val order: Long = 0L
+    val order: Long = 0L,
+    val itemId: String = ""
 )
 
 val Material.level: Int get() = if (veryImportant) 2 else if (important) 1 else 0
@@ -227,18 +228,52 @@ fun List<Material>.priceBreakdown(prices: Map<String, Double>): MaterialsPriceBr
     )
 
 
-/** مدة بقاء سعر المادة المحذوفة في تبويب "الناقصة" قبل إزالته تلقائياً. */
-const val DELETED_SHORTAGE_TTL_MS: Long = 24L * 60L * 60L * 1000L
+/** سجل سعر كما هو في السحابة: الاسم + السعر + المعرّف الثابت للمادة (قد يكون فارغاً للبيانات القديمة). */
+data class PriceRecord(
+    val name: String = "",
+    val price: Double = 0.0,
+    val itemId: String = ""
+)
 
 /**
- * سجل مستقل (باسم المادة وليس بمعرّفها) لمادة ناقصة حُذفت وسعرها ما زال معروضاً.
- * [pinned] = عُدّل سعرها بعد الحذف فلا تُزال تلقائياً.
+ * يبني خريطة الأسعار (الاسم ← السعر) مع الاعتماد على المعرّف الثابت أولاً:
+ * إذا تغيّر اسم مادة في القائمة الثابتة أو في النواقص يبقى سعرها مرتبطاً بمعرّفها،
+ * وتبقى الأسعار القديمة المرتبطة بالاسم فقط تعمل كما كانت.
  */
-data class DeletedShortage(
-    val name: String = "",
-    val deletedAt: Long = 0L,
-    val pinned: Boolean = false
-) {
-    fun isExpired(now: Long): Boolean = !pinned && deletedAt > 0L && now - deletedAt >= DELETED_SHORTAGE_TTL_MS
-    fun msLeft(now: Long): Long = (DELETED_SHORTAGE_TTL_MS - (now - deletedAt)).coerceAtLeast(0L)
+fun resolvePrices(
+    records: List<PriceRecord>,
+    catalog: List<MaterialCatalogItem>,
+    materials: List<Material>
+): Map<String, Double> {
+    val out = HashMap<String, Double>(records.size * 2 + 8)
+    val byId = HashMap<String, MutableList<PriceRecord>>()
+    for (r in records) {
+        out[r.name.trim()] = r.price
+        if (r.itemId.isNotEmpty()) byId.getOrPut(r.itemId) { ArrayList() }.add(r)
+    }
+    fun link(id: String, name: String) {
+        if (id.isEmpty()) return
+        val list = byId[id] ?: return
+        val n = name.trim()
+        val rec = list.firstOrNull { it.name.trim() == n } ?: list.first()
+        out[n] = rec.price
+    }
+    for (c in catalog) link(c.id, c.name)
+    for (m in materials) link(m.itemId, m.name)
+    return out
+}
+
+/** المعرّف الثابت لمادة: معرّف القائمة الثابتة إن طابق الاسم، ثم معرّف سجل مادة/سعر بنفس الاسم، وإلا فارغ. */
+fun stableItemIdFor(
+    name: String,
+    catalog: List<MaterialCatalogItem>,
+    materials: List<Material>,
+    records: List<PriceRecord>
+): String {
+    val n = name.trim()
+    if (n.isEmpty()) return ""
+    catalog.firstOrNull { it.name.trim() == n }?.let { return it.id }
+    materials.firstOrNull { it.name.trim() == n }?.let { return it.itemId.ifEmpty { it.id } }
+    records.firstOrNull { it.name.trim() == n && it.itemId.isNotEmpty() }?.let { return it.itemId }
+    return ""
 }

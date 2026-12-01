@@ -38,7 +38,6 @@ class MaterialsRepository {
     private val pricesCollection = "material_prices"
     private val catalogCollection = "materials_catalog"
     private val profitCollection = "material_profit_percent"
-    private val deletedShortageCollection = "deleted_shortage_prices"
     // سجل الأسعار المتغيّرة أُزيل من التطبيق؛ الاسم يبقى فقط لحذف بياناته القديمة من السحابة.
     private val legacyHistoryCollection = "material_price_history"
 
@@ -67,7 +66,8 @@ class MaterialsRepository {
                             // older shortages keep sorting in the
                             // chronological order they always displayed in
                             // (this used to be a name sort - see below).
-                            order = doc.getLong("order") ?: (doc.getLong("timestamp") ?: 0L)
+                            order = doc.getLong("order") ?: (doc.getLong("timestamp") ?: 0L),
+                            itemId = doc.getString("itemId") ?: ""
                         )
                     }
                     // Alphabetical (Arabic) order is the single source of truth for every list.
@@ -90,6 +90,26 @@ class MaterialsRepository {
                     ?.associate { (it.getString("name") ?: it.id) to (it.getDouble("price") ?: 0.0) }
                     ?: emptyMap()
                 trySend(prices)
+            }
+        awaitClose { registration.remove() }
+    }
+
+    /** سجلات الأسعار كاملة (الاسم + السعر + المعرّف الثابت) — المصدر الذي يبني [resolvePrices]. */
+    fun listenPriceRecords(): Flow<List<PriceRecord>> = callbackFlow {
+        val registration: ListenerRegistration = db.collection(pricesCollection)
+            .addSnapshotListener(FirebaseModule.snapshotExecutor) { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+                val list = snapshot?.documents?.map {
+                    PriceRecord(
+                        name = (it.getString("name") ?: it.id).trim(),
+                        price = it.getDouble("price") ?: 0.0,
+                        itemId = it.getString("itemId") ?: ""
+                    )
+                } ?: emptyList()
+                trySend(list)
             }
         awaitClose { registration.remove() }
     }
@@ -172,13 +192,14 @@ class MaterialsRepository {
         unit: String,
         section: String,
         notes: String = "",
+        itemId: String = "",
         onIdAssigned: (String) -> Unit = {}
     ): String =
         withTimeout(WRITE_TIMEOUT_MS) {
             val ref = db.collection(materialsCollection).document()
             onIdAssigned(ref.id)
             val now = System.currentTimeMillis()
-            val data = mapOf(
+            val base = mapOf(
                 "name" to name,
                 "quantity" to quantity,
                 "unit" to unit,
@@ -193,6 +214,7 @@ class MaterialsRepository {
                 // timestamp used for prior reorders happened to be.
                 "order" to now
             )
+            val data = if (itemId.isBlank()) base else base + ("itemId" to itemId)
             ref.set(data).awaitQueued()
             ref.id
         }
@@ -225,7 +247,7 @@ class MaterialsRepository {
                         "name" to it.name, "quantity" to it.quantity, "unit" to it.unit,
                         "section" to it.section, "notes" to it.notes, "timestamp" to it.updatedAt,
                         "important" to it.important, "veryImportant" to it.veryImportant, "order" to it.order
-                    )
+                    ) + (if (it.itemId.isBlank()) emptyMap() else mapOf("itemId" to it.itemId))
                 )
             }
             batch.commit().awaitQueued()
@@ -295,109 +317,19 @@ class MaterialsRepository {
         Unit
     }
 
-    // ------------------------------------------------------------------
-    // أسعار النواقص المحذوفة: السعر نفسه محفوظ أصلاً باسم المادة في
-    // [pricesCollection] (مستقل عن المادة)، وهذا السجل فقط يُبقي المادة ظاهرة
-    // في تبويب "الناقصة" 24 ساعة بعد حذفها (أو دائماً إذا عُدّل سعرها).
-    // ------------------------------------------------------------------
-    fun listenDeletedShortages(): Flow<Map<String, DeletedShortage>> = callbackFlow {
-        val registration: ListenerRegistration = db.collection(deletedShortageCollection)
-            .addSnapshotListener(FirebaseModule.snapshotExecutor) { snapshot, error ->
-                if (error != null) {
-                    close(error)
-                    return@addSnapshotListener
-                }
-                val map = HashMap<String, DeletedShortage>()
-                snapshot?.documents?.forEach { d ->
-                    val name = (d.getString("name") ?: d.id).trim()
-                    map[name] = DeletedShortage(
-                        name = name,
-                        deletedAt = d.getLong("deletedAt") ?: 0L,
-                        pinned = d.getBoolean("pinned") ?: false
-                    )
-                }
-                trySend(map)
-            }
-        awaitClose { registration.remove() }
-    }
+    private fun priceData(materialName: String, price: Double, itemId: String = ""): Map<String, Any> =
+        if (itemId.isBlank()) mapOf("name" to materialName.trim(), "price" to price)
+        else mapOf("name" to materialName.trim(), "price" to price, "itemId" to itemId)
 
-    suspend fun markDeletedShortages(names: Collection<String>) = withTimeout(WRITE_TIMEOUT_MS) {
-        val now = System.currentTimeMillis()
-        names.map { it.trim() }.filter { it.isNotEmpty() }.distinct().chunked(200).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { n ->
-                batch.set(
-                    db.collection(deletedShortageCollection).document(priceDocId(n)),
-                    mapOf("name" to n, "deletedAt" to now, "pinned" to false)
-                )
-            }
-            batch.commit().awaitQueued()
-        }
-        Unit
-    }
-
-    suspend fun clearDeletedShortages(names: Collection<String>) = withTimeout(WRITE_TIMEOUT_MS) {
-        names.map { it.trim() }.filter { it.isNotEmpty() }.distinct().chunked(200).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { n -> batch.delete(db.collection(deletedShortageCollection).document(priceDocId(n))) }
-            batch.commit().awaitQueued()
-        }
-        Unit
-    }
-
-    suspend fun pinDeletedShortages(items: Collection<DeletedShortage>) = withTimeout(WRITE_TIMEOUT_MS) {
-        items.distinctBy { it.name }.chunked(200).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { d ->
-                batch.set(
-                    db.collection(deletedShortageCollection).document(priceDocId(d.name)),
-                    mapOf("name" to d.name, "deletedAt" to d.deletedAt, "pinned" to true)
-                )
-            }
-            batch.commit().awaitQueued()
-        }
-        Unit
-    }
-
-    /**
-     * يزيل السجلات التي مرّ عليها 24 ساعة دون تعديل سعرها. السعر نفسه يُحذف فقط
-     * إذا لم تكن المادة في القائمة الثابتة ولا عادت للنواقص (حتى لا نمسّ سعراً ما زال مستخدماً).
-     */
-    suspend fun purgeExpiredDeletedShortages(now: Long = System.currentTimeMillis()): Int = withTimeout(60_000L) {
-        val docs = db.collection(deletedShortageCollection).get().await().documents
-        val expired = docs.filter { d ->
-            val deletedAt = d.getLong("deletedAt") ?: 0L
-            val pinned = d.getBoolean("pinned") ?: false
-            !pinned && deletedAt > 0L && now - deletedAt >= DELETED_SHORTAGE_TTL_MS
-        }
-        if (expired.isEmpty()) return@withTimeout 0
-        val inUse = HashSet<String>()
-        db.collection(catalogCollection).get().await().documents.forEach { inUse += (it.getString("name") ?: "").trim() }
-        db.collection(materialsCollection).get().await().documents.forEach { inUse += (it.getString("name") ?: "").trim() }
-        expired.chunked(200).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { d ->
-                val name = (d.getString("name") ?: d.id).trim()
-                batch.delete(d.reference)
-                if (name !in inUse) batch.delete(db.collection(pricesCollection).document(priceDocId(name)))
-            }
-            batch.commit().awaitQueued(30_000L)
-        }
-        expired.size
-    }
-
-    private fun priceData(materialName: String, price: Double) =
-        mapOf("name" to materialName.trim(), "price" to price)
-
-    suspend fun setPrice(materialName: String, price: Double) =
-        setPrices(mapOf(materialName to price))
+    suspend fun setPrice(materialName: String, price: Double, itemId: String = "") =
+        setPrices(mapOf(materialName to price), mapOf(materialName to itemId))
 
     /** يحفظ كل الأسعار المعدّلة دفعة واحدة (عملية ذرية على السحابة: إما كلها أو لا شيء). */
-    suspend fun setPrices(prices: Map<String, Double>) = withTimeout(WRITE_TIMEOUT_MS) {
+    suspend fun setPrices(prices: Map<String, Double>, itemIds: Map<String, String> = emptyMap()) = withTimeout(WRITE_TIMEOUT_MS) {
         prices.entries.chunked(200).forEach { chunk ->
             val batch = db.batch()
             chunk.forEach { (name, price) ->
-                batch.set(db.collection(pricesCollection).document(priceDocId(name)), priceData(name, price))
+                batch.set(db.collection(pricesCollection).document(priceDocId(name)), priceData(name, price, itemIds[name].orEmpty()))
             }
             batch.commit().awaitQueued()
         }
@@ -444,6 +376,83 @@ class MaterialsRepository {
         Unit
     }
 
+    /** يكتب المعرّف الثابت على سجلات أسعار قديمة بلا معرّف (إضافة حقل فقط، لا حذف ولا تغيير للسعر). */
+    suspend fun backfillPriceItemIds(nameToId: Map<String, String>) = withTimeout(60_000L) {
+        nameToId.entries.filter { it.value.isNotBlank() }.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { (name, id) ->
+                batch.set(
+                    db.collection(pricesCollection).document(priceDocId(name)),
+                    mapOf("itemId" to id),
+                    com.google.firebase.firestore.SetOptions.merge()
+                )
+            }
+            batch.commit().awaitQueued(30_000L)
+        }
+        Unit
+    }
+
+    /** يكتب المعرّف الثابت على مواد النواقص القديمة التي لا تملك معرّفاً. */
+    suspend fun backfillMaterialItemIds(materialIdToItemId: Map<String, String>) = withTimeout(60_000L) {
+        materialIdToItemId.entries.filter { it.value.isNotBlank() }.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { (docId, itemId) ->
+                batch.set(
+                    db.collection(materialsCollection).document(docId),
+                    mapOf("itemId" to itemId),
+                    com.google.firebase.firestore.SetOptions.merge()
+                )
+            }
+            batch.commit().awaitQueued(30_000L)
+        }
+        Unit
+    }
+
+    /**
+     * إعادة تسمية مادة: ينقل سجل سعرها ونسبة ربحها من الاسم القديم إلى الجديد (بنفس المعرّف)
+     * بدل ترك سجلات يتيمة، وإن كان للاسم الجديد سجل موجود يُحفظ ولا يُستبدل.
+     */
+    suspend fun renameItemRecords(oldName: String, newName: String, itemId: String) = withTimeout(WRITE_TIMEOUT_MS) {
+        val o = oldName.trim()
+        val n = newName.trim()
+        if (o.isEmpty() || n.isEmpty() || o == n) return@withTimeout Unit
+        val oldPrice = db.collection(pricesCollection).document(priceDocId(o))
+        val newPrice = db.collection(pricesCollection).document(priceDocId(n))
+        val oldProfit = db.collection(profitCollection).document(priceDocId(o))
+        val newProfit = db.collection(profitCollection).document(priceDocId(n))
+        val pSnap = oldPrice.get().await()
+        val nPriceExists = newPrice.get().await().exists()
+        val fSnap = oldProfit.get().await()
+        val nProfitExists = newProfit.get().await().exists()
+        val batch = db.batch()
+        var any = false
+        if (pSnap.exists()) {
+            if (!nPriceExists) {
+                batch.set(newPrice, priceData(n, pSnap.getDouble("price") ?: 0.0, itemId.ifBlank { pSnap.getString("itemId") ?: "" }))
+            }
+            batch.delete(oldPrice)
+            any = true
+        }
+        if (fSnap.exists()) {
+            val pct = fSnap.getDouble("percent")
+            if (pct != null && !nProfitExists) batch.set(newProfit, mapOf("name" to n, "percent" to pct))
+            batch.delete(oldProfit)
+            any = true
+        }
+        if (any) batch.commit().awaitQueued()
+        Unit
+    }
+
+    /** يعيد تسمية صفوف النواقص المرتبطة بمادة (بمعرّفها الثابت) لتتبع اسمها الجديد. */
+    suspend fun renameMaterialRows(docIds: Collection<String>, newName: String) = withTimeout(WRITE_TIMEOUT_MS) {
+        docIds.distinct().chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { id -> batch.update(db.collection(materialsCollection).document(id), "name", newName) }
+            batch.commit().awaitQueued()
+        }
+        Unit
+    }
+
     /** One-off, server-sourced re-fetch used by pull-to-refresh — see
      * [com.shopmanager.app.data.debts.DebtsRepository.refreshFromServer]. */
     suspend fun refreshFromServer() = withTimeout(WRITE_TIMEOUT_MS) {
@@ -474,7 +483,8 @@ class MaterialsRepository {
                     updatedAt = doc.getLong("timestamp") ?: 0L,
                     important = doc.getBoolean("important") ?: false,
                             veryImportant = doc.getBoolean("veryImportant") ?: false,
-                    order = doc.getLong("order") ?: (doc.getLong("timestamp") ?: 0L)
+                    order = doc.getLong("order") ?: (doc.getLong("timestamp") ?: 0L),
+                    itemId = doc.getString("itemId") ?: ""
                 )
             }
             val prices = pricesSnap.documents.associate { (it.getString("name") ?: it.id) to (it.getDouble("price") ?: 0.0) }
@@ -504,7 +514,7 @@ class MaterialsRepository {
                 "name" to it.name, "quantity" to it.quantity, "unit" to it.unit,
                 "section" to it.section, "notes" to it.notes, "timestamp" to it.updatedAt,
                 "important" to it.important, "veryImportant" to it.veryImportant, "order" to it.order
-            )
+            ) + (if (it.itemId.isBlank()) emptyMap() else mapOf("itemId" to it.itemId))
         }
         val priceWrites = prices.map { (name, price) ->
             db.collection(pricesCollection).document(priceDocId(name)) to priceData(name, price)

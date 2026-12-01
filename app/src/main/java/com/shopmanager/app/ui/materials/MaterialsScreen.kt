@@ -80,7 +80,6 @@ fun MaterialsScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val profitPercents by viewModel.profitPercents.collectAsStateWithLifecycle()
-    val deletedShortages by viewModel.deletedShortages.collectAsStateWithLifecycle()
     var showPriceList by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(0) }
     var search by remember { mutableStateOf("") }
@@ -314,9 +313,7 @@ fun MaterialsScreen(
                     history = priceHistory.all,
                     search = search,
                     profitPercents = profitPercents,
-                    onSetProfit = viewModel::setProfitPercent,
-                    deletedShortages = deletedShortages,
-                    onDismissDeleted = viewModel::dismissDeletedShortage
+                    onSetProfit = viewModel::setProfitPercent
                 )
             }
         }
