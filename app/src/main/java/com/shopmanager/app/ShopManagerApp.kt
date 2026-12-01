@@ -120,6 +120,8 @@ import com.shopmanager.app.ui.theme.AppThemeMode
 import com.shopmanager.app.data.performance.MotionSpecs
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
+private const val PagerParallax = 0.28f
+
 @Composable
 internal fun ShopManagerApp(
     settings: SettingsRepository,
@@ -270,8 +272,8 @@ internal fun ShopManagerApp(
                 // انتقال بعيد (مثلاً الرئيسية ← الدردشة): نقفز إلى الصفحة المجاورة للهدف أولاً ثم
                 // ننزلق خطوة واحدة فقط، بدل المرور على كل الصفحات الوسيطة وتركيبها أثناء الحركة.
                 val from = pagerState.currentPage
-                if (kotlin.math.abs(page - from) > 1) {
-                    pagerState.scrollToPage(if (page > from) page - 1 else page + 1)
+                if (kotlin.math.abs(page - from) > 2) {
+                    pagerState.scrollToPage(if (page > from) page - 2 else page + 2)
                 }
                 pagerState.animateScrollToPage(page, animationSpec = pagerTabAnimationSpec)
             }
@@ -623,17 +625,17 @@ internal fun ShopManagerApp(
                                 // تكبر وتظهر تدريجياً (عمق بصري). كله transform/alpha داخل مرحلة الرسم،
                                 // وعند السكون offset = 0 فلا يتغيّر شيء. الاقتصادي: بلا أي تأثير.
                                 if (!isLowTierForPager) {
-                                    val off = kotlin.math.abs(
-                                        (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                                    ).coerceIn(0f, 1f)
+                                    val signed = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                                    val off = kotlin.math.abs(signed).coerceIn(0f, 1f)
+                                    val dir = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
+                                    translationX = signed.coerceIn(-1f, 1f) * size.width * PagerParallax * dir
                                     if (richPagerTransition) {
-                                        alpha = 1f - 0.35f * off
-                                        val sc = 1f - 0.06f * off
+                                        alpha = 1f - 0.45f * off
+                                        val sc = 1f - 0.07f * off
                                         scaleX = sc
                                         scaleY = sc
                                     } else if (fadePagerTransition) {
-                                        // 60Hz/MEDIUM: تلاشٍ فقط، و ModulateAlpha يمنع إنشاء Buffer كامل للصفحة.
-                                        alpha = 1f - 0.25f * off
+                                        alpha = 1f - 0.3f * off
                                         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                                     }
                                 }

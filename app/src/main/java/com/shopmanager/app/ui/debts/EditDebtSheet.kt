@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,8 +13,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -136,7 +133,7 @@ fun EditDebtSheet(
                     .padding(horizontal = 16.dp, vertical = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     BasicTextField(
                         value = amountText,
                         onValueChange = { raw ->
@@ -144,12 +141,12 @@ fun EditDebtSheet(
                             if (filtered.count { it == '.' } <= 1 && filtered.length <= 15) amountText = filtered
                         },
                         singleLine = true,
-                        textStyle = amountStyle.copy(color = cs.onSurface, textAlign = TextAlign.Center),
+                        textStyle = amountStyle.copy(color = cs.onSurface, textAlign = TextAlign.Right),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         cursorBrush = SolidColor(cs.onSurface),
-                        modifier = Modifier.widthIn(min = 48.dp).width(IntrinsicSize.Min),
+                        modifier = Modifier.weight(1f),
                         decorationBox = { inner ->
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                                 if (amountText.isEmpty()) {
                                     Text("0", style = amountStyle, color = cs.onSurfaceVariant)
                                 }
