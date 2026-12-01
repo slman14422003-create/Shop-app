@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shopmanager.app.data.materials.Material
@@ -265,7 +266,9 @@ internal fun MaterialsTabButton(
     starTint: androidx.compose.ui.graphics.Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    secondStarTint: androidx.compose.ui.graphics.Color? = null
+    secondStarTint: androidx.compose.ui.graphics.Color? = null,
+    height: Dp = AppMinTouchTarget,
+    labelStyle: androidx.compose.ui.text.TextStyle? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val bg by androidx.compose.animation.animateColorAsState(
@@ -278,7 +281,7 @@ internal fun MaterialsTabButton(
     )
     Row(
         modifier
-            .height(AppMinTouchTarget)
+            .height(height)
             .clip(CircleShape)
             .background(bg)
             .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick),
@@ -305,7 +308,7 @@ internal fun MaterialsTabButton(
         Text(
             label,
             color = fg,
-            style = MaterialTheme.typography.labelLarge,
+            style = labelStyle ?: MaterialTheme.typography.labelLarge,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1
         )

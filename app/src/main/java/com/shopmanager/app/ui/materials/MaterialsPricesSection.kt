@@ -100,6 +100,21 @@ import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 
 private const val DRAFT_PREFS = "prices_draft"
 private const val DRAFT_KEY = "edits"
@@ -311,6 +326,7 @@ private fun roundNice(v: Double): Double {
     return Math.round(v / step) * step
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PricesList(
     catalogItems: List<MaterialCatalogItem>,
@@ -449,54 +465,57 @@ internal fun PricesList(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            PricesSubTabs(
-                selected = subTab,
-                onSelect = { subTab = it },
-                modifier = Modifier.padding(start = AppScreenPadding, end = AppScreenPadding, bottom = AppSpaceSm)
-            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = AppScreenPadding, end = AppScreenPadding, bottom = AppSpaceSm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PricesSubTabs(
+                    selected = subTab,
+                    missingCount = missing.size,
+                    allCount = catalogItems.size,
+                    onSelect = { subTab = it },
+                    modifier = Modifier.weight(1f)
+                )
+                if (source.isNotEmpty()) {
+                    Spacer(Modifier.width(AppSpaceSm))
+                    PricesFilterButton(
+                        mask = mask,
+                        counts = counts,
+                        selecting = selecting,
+                        onToggleMask = { bit ->
+                            mask = when (bit) {
+                                F_NOPERCENT -> (mask and F_PERCENT.inv()) xor F_NOPERCENT
+                                F_PERCENT -> (mask and F_NOPERCENT.inv()) xor F_PERCENT
+                                else -> mask xor bit
+                            }
+                        },
+                        onToggleSelecting = {
+                            if (selecting) draft.clearPicks()
+                            selecting = !selecting
+                        }
+                    )
+                }
+            }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(
                     start = AppScreenPadding,
                     end = AppScreenPadding,
-                    top = AppSpace2,
+                    top = 0.dp,
                     bottom = bottomClearance
                 ),
                 verticalArrangement = Arrangement.spacedBy(AppGroupGap)
             ) {
                 if (source.isNotEmpty()) {
                     item(key = "summary") {
-                        PricesSummaryCard(
+                        PricesSummaryLine(
                             draft = draft,
                             catalogItems = catalogItems,
                             materials = materials,
                             prices = prices,
                             currency = currency,
-                            modifier = Modifier.padding(bottom = AppSpaceSm)
-                        )
-                    }
-                    item(key = "filters") {
-                        PricesFilterBar(
-                            mask = mask,
-                            counts = counts,
-                            selecting = selecting,
-                            onToggleMask = { bit ->
-                                mask = when (bit) {
-                                    F_NOPERCENT -> (mask and F_PERCENT.inv()) xor F_NOPERCENT
-                                    F_PERCENT -> (mask and F_NOPERCENT.inv()) xor F_PERCENT
-                                    else -> mask xor bit
-                                }
-                            },
-                            onToggleSelecting = {
-                                if (selecting) draft.clearPicks()
-                                selecting = !selecting
-                            },
-                            modifier = Modifier.padding(bottom = AppSpaceSm)
-                        )
-                    }
-                    item(key = "priceHint") {
-                        AppFootnote(
-                            "السعر المكتوب هو سعر الكيلو، ويُضرب تلقائياً بوزن المادة في قائمة النواقص (نص كيلو، ربع كيلو، لوقية…)",
                             modifier = Modifier.padding(bottom = AppSpaceSm)
                         )
                     }
@@ -520,11 +539,16 @@ internal fun PricesList(
                 }
                 sections.forEachIndexed { index, section ->
                     if (section.title != null) {
-                        item(key = "title_" + section.key) {
-                            AppSectionTitle(
-                                text = section.title,
-                                modifier = Modifier.padding(top = if (index == 0) 0.dp else 10.dp, bottom = AppSpace2)
-                            )
+                        stickyHeader(key = "title_" + section.key) {
+                            Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                                AppSectionTitle(
+                                    text = section.title,
+                                    modifier = Modifier.padding(
+                                        top = if (index == 0) AppSpaceXs else 10.dp,
+                                        bottom = AppSpaceXs
+                                    )
+                                )
+                            }
                         }
                     }
                     priceRows(
@@ -575,8 +599,15 @@ internal fun PricesList(
 }
 
 @Composable
-private fun PricesSubTabs(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun PricesSubTabs(
+    selected: Int,
+    missingCount: Int,
+    allCount: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val cs = MaterialTheme.colorScheme
+    val labelStyle = MaterialTheme.typography.labelMedium
     Row(
         modifier
             .fillMaxWidth()
@@ -586,26 +617,79 @@ private fun PricesSubTabs(selected: Int, onSelect: (Int) -> Unit, modifier: Modi
         horizontalArrangement = Arrangement.spacedBy(AppSpaceXs)
     ) {
         MaterialsTabButton(
-            label = "الناقصة",
+            label = "الناقصة ($missingCount)",
             selected = selected == 0,
             leadingStar = false,
             starTint = Color.Unspecified,
             onClick = { onSelect(0) },
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            height = 32.dp,
+            labelStyle = labelStyle
         )
         MaterialsTabButton(
-            label = "كل الأسعار",
+            label = "كل الأسعار ($allCount)",
             selected = selected == 1,
             leadingStar = false,
             starTint = Color.Unspecified,
             onClick = { onSelect(1) },
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            height = 32.dp,
+            labelStyle = labelStyle
         )
     }
 }
 
+private const val PRICE_FOOTNOTE =
+    "السعر المكتوب هو سعر الكيلو، ويُضرب تلقائياً بوزن المادة في قائمة النواقص (نص كيلو، ربع كيلو، لوقية…)"
+
+private class BelowAnchorPositioner(private val gapPx: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
+        val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(0, maxX)
+        var y = anchorBounds.bottom + gapPx
+        if (y + popupContentSize.height > windowSize.height) {
+            y = (anchorBounds.top - gapPx - popupContentSize.height).coerceAtLeast(0)
+        }
+        return IntOffset(x, y)
+    }
+}
+
 @Composable
-private fun PricesSummaryCard(
+private fun AnchoredPopupCard(
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+    val positioner = remember(gap) { BelowAnchorPositioner(gap) }
+    val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+    Popup(
+        popupPositionProvider = positioner,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        AnimatedVisibility(
+            visibleState = visible,
+            enter = fadeIn(MotionSpecs.contentTween()) + scaleIn(MotionSpecs.contentTween(), initialScale = 0.92f)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = cs.surfaceContainerHighest,
+                shadowElevation = 8.dp
+            ) {
+                Column(content = content)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PricesSummaryLine(
     draft: PricesDraft,
     catalogItems: List<MaterialCatalogItem>,
     materials: List<Material>,
@@ -614,7 +698,6 @@ private fun PricesSummaryCard(
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
-    val semantic = LocalSemanticColors.current
     val stats by remember(catalogItems, materials, prices) {
         derivedStateOf {
             var priced = 0
@@ -626,47 +709,51 @@ private fun PricesSummaryCard(
     }
     val target = if (stats.total == 0) 0f else stats.priced.toFloat() / stats.total
     val fraction by animateFloatAsState(target, MotionSpecs.contentTween<Float>(), label = "pricesProgress")
-    val fill by animateColorAsState(
-        if (stats.total > 0 && stats.priced == stats.total) semantic.success else cs.onSurface,
-        MotionSpecs.contentTween<Color>(),
-        label = "pricesProgressColor"
-    )
-    AppCard(modifier = modifier) {
-        Column(Modifier.fillMaxWidth().padding(AppSpaceLg)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    Text("المسعّر", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                    Row(verticalAlignment = Alignment.Bottom) {
+    var hintOpen by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().padding(horizontal = AppSpaceXs)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${Formatters.number(stats.priced.toDouble())} من ${Formatters.number(stats.total.toDouble())} مسعّرة • " +
+                    "قيمة النواقص ${Formatters.number(stats.value)} $currency",
+                style = MaterialTheme.typography.labelMedium,
+                color = cs.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Box {
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button) { hintOpen = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Info,
+                        contentDescription = "ملاحظة عن السعر",
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                if (hintOpen) {
+                    AnchoredPopupCard(onDismiss = { hintOpen = false }) {
                         Text(
-                            Formatters.number(stats.priced.toDouble()),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.width(AppSpaceXs))
-                        Text(
-                            "من ${Formatters.number(stats.total.toDouble())}",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 3.dp)
+                            PRICE_FOOTNOTE,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurface,
+                            modifier = Modifier.widthIn(max = 260.dp).padding(AppSpaceMd)
                         )
                     }
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("قيمة النواقص", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                    Text(
-                        "${Formatters.number(stats.value)} $currency",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
-            Spacer(Modifier.height(AppSpace10))
+        }
+        if (stats.total > 0 && stats.priced < stats.total) {
+            Spacer(Modifier.height(AppSpace2))
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
+                    .height(3.dp)
                     .clip(CircleShape)
                     .background(cs.surfaceContainerHighest)
             ) {
@@ -675,15 +762,9 @@ private fun PricesSummaryCard(
                         .fillMaxWidth(fraction.coerceIn(0f, 1f))
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .background(fill)
+                        .background(cs.onSurface)
                 )
             }
-            Spacer(Modifier.height(AppSpaceXs))
-            Text(
-                "${(fraction * 100).roundToInt()}% مسعّرة",
-                style = MaterialTheme.typography.labelSmall,
-                color = cs.onSurfaceVariant
-            )
         }
     }
 }
@@ -697,7 +778,7 @@ private val filterDefs = listOf(
 )
 
 @Composable
-private fun PricesFilterBar(
+private fun PricesFilterButton(
     mask: Int,
     counts: List<Int>,
     selecting: Boolean,
@@ -705,71 +786,125 @@ private fun PricesFilterBar(
     onToggleSelecting: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    LazyRow(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(AppSpaceSm)
-    ) {
-        item(key = "select") {
-            PriceChip(
-                label = if (selecting) "إنهاء التحديد" else "تحديد",
-                count = null,
-                selected = selecting,
-                icon = if (selecting) Icons.Default.Close else Icons.Default.Checklist,
-                onClick = onToggleSelecting
-            )
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    val active = Integer.bitCount(mask) + if (selecting) 1 else 0
+    val wide = LocalConfiguration.current.screenWidthDp >= 360
+    val bg by animateColorAsState(
+        if (active > 0) cs.onSurface else cs.surfaceContainerHigh,
+        MotionSpecs.contentTween<Color>(),
+        label = "filterBtnBg"
+    )
+    val fg by animateColorAsState(
+        if (active > 0) cs.surface else cs.onSurface,
+        MotionSpecs.contentTween<Color>(),
+        label = "filterBtnFg"
+    )
+    Box(modifier) {
+        Row(
+            Modifier
+                .height(40.dp)
+                .clip(CircleShape)
+                .background(bg)
+                .semantics { contentDescription = "تصفية" }
+                .clickable(role = Role.Button) { open = true }
+                .padding(horizontal = if (wide) AppSpaceMd else 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.FilterList, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+            if (wide) {
+                Spacer(Modifier.width(AppSpaceXs))
+                Text("تصفية", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
+            }
+            if (active > 0) {
+                Spacer(Modifier.width(AppSpaceXs))
+                Box(
+                    Modifier.size(18.dp).clip(CircleShape).background(fg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        Formatters.number(active.toDouble()),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = bg,
+                        maxLines = 1
+                    )
+                }
+            }
         }
-        items(filterDefs.size, key = { filterDefs[it].first }) { i ->
-            val (bit, label) = filterDefs[i]
-            PriceChip(
-                label = label,
-                count = counts[i],
-                selected = mask and bit != 0,
-                icon = null,
-                onClick = { onToggleMask(bit) }
-            )
+        if (open) {
+            AnchoredPopupCard(onDismiss = { open = false }) {
+                Column(Modifier.width(264.dp).padding(vertical = AppSpaceXs)) {
+                    FilterPopupRow(
+                        label = if (selecting) "إنهاء التحديد" else "تحديد",
+                        count = null,
+                        checked = selecting,
+                        icon = if (selecting) Icons.Default.Close else Icons.Default.Checklist,
+                        onClick = {
+                            open = false
+                            onToggleSelecting()
+                        }
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = AppSpaceXs)
+                            .height(1.dp)
+                            .background(cs.outlineVariant)
+                    )
+                    for (i in filterDefs.indices) {
+                        val (bit, label) = filterDefs[i]
+                        FilterPopupRow(
+                            label = label,
+                            count = counts[i],
+                            checked = mask and bit != 0,
+                            icon = null,
+                            onClick = { onToggleMask(bit) }
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun PriceChip(
+private fun FilterPopupRow(
     label: String,
     count: Int?,
-    selected: Boolean,
+    checked: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector?,
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    val bg by animateColorAsState(
-        if (selected) cs.onSurface else cs.surfaceContainerHigh,
-        MotionSpecs.contentTween<Color>(),
-        label = "chipBg"
-    )
-    val fg by animateColorAsState(
-        if (selected) cs.surface else cs.onSurface,
-        MotionSpecs.contentTween<Color>(),
-        label = "chipFg"
-    )
     Row(
         Modifier
-            .clip(CircleShape)
-            .background(bg)
+            .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 38.dp)
+            .heightIn(min = 44.dp)
             .padding(horizontal = AppSpaceMd),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(AppSpaceXs))
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            when {
+                icon != null -> Icon(icon, contentDescription = null, tint = cs.onSurface, modifier = Modifier.size(18.dp))
+                checked -> Icon(Icons.Default.Check, contentDescription = null, tint = cs.onSurface, modifier = Modifier.size(18.dp))
+            }
         }
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
+        Spacer(Modifier.width(AppSpace10))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+            color = cs.onSurface,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
+        )
         if (count != null) {
-            Spacer(Modifier.width(AppSpaceXs))
             Text(
                 Formatters.number(count.toDouble()),
                 style = MaterialTheme.typography.labelMedium,
-                color = fg.copy(alpha = 0.7f)
+                color = cs.onSurfaceVariant
             )
         }
     }
@@ -1086,14 +1221,12 @@ internal fun PriceRow(
     }
     val rowColor by animateColorAsState(rowTarget, MotionSpecs.contentTween<Color>(), label = "priceRowTint")
 
-    val extra = (if (delta != null) 20 else 0) + (if (dirty) 28 else 0)
-    val collapsed = (text.length.coerceIn(3, 9) * 9 + 62 + extra).dp.coerceIn(96.dp, 168.dp)
-    val expanded = (176 + extra).dp
-    val fieldWidth by animateDpAsState(
-        if (focused) expanded else collapsed,
-        MotionSpecs.contentTween<Dp>(),
-        label = "priceFieldWidth"
-    )
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val fieldWidth = when {
+        screenWidthDp < 360 -> 116.dp
+        screenWidthDp < 420 -> 132.dp
+        else -> 148.dp
+    }
     val borderColor by animateColorAsState(
         if (focused) cs.onSurface.copy(alpha = 0.45f) else Color.Transparent,
         MotionSpecs.contentTween<Color>(),
@@ -1138,7 +1271,7 @@ internal fun PriceRow(
                     item.name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (shortageRows.isNotEmpty()) {
@@ -1150,8 +1283,8 @@ internal fun PriceRow(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = cs.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 3,
+                        overflow = TextOverflow.Clip
                     )
                 }
             }
@@ -1225,7 +1358,9 @@ internal fun PriceRow(
                                 Spacer(Modifier.width(AppSpaceXs))
                             }
                         }
-                        Text(currency, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        if (!dirty) {
+                            Text(currency, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        }
                     }
                 }
             )

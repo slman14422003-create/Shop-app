@@ -83,6 +83,7 @@ fun MaterialsScreen(
     var showPriceList by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(0) }
     var search by remember { mutableStateOf("") }
+    var searchActive by remember { mutableStateOf(false) }
     // REDESIGN ("شريط البحث لازم يكون زر في الشريط العلوي يتوسع بواجهة لحالة
     // اثناء البحث"): the search field used to sit permanently above the
     // list; it now lives as a small icon button in MaterialsHeader that
@@ -106,6 +107,7 @@ fun MaterialsScreen(
     LaunchedEffect(initialSearchQuery) {
         if (!initialSearchQuery.isNullOrBlank()) {
             search = initialSearchQuery
+            searchActive = true
             tab = 0
             onInitialSearchConsumed()
         }
@@ -152,7 +154,7 @@ fun MaterialsScreen(
     val filtered = searchSplit.all
     val suggestionIds = remember(searchSplit) { searchSplit.suggestions.mapTo(HashSet()) { it.id } }
 
-    BackHandler(enabled = tab == 1) { tab = 0 }
+    BackHandler(enabled = tab == 1 && !searchActive) { tab = 0 }
 
     val groupOf: (String) -> String = remember(catalog) {
         val map = HashMap<String, String>(catalog.size * 2)
@@ -225,10 +227,10 @@ fun MaterialsScreen(
                 onTogglePrices = { tab = if (tab == 1) 0 else 1 },
                 onShare = { showShareChoice = true },
                 onOpenDrawer = onOpenDrawer,
-                onAddNew = onAddNew,
+                searchActive = searchActive,
+                onSearchActiveChange = { searchActive = it },
                 searchQuery = search,
                 onSearchQueryChange = { search = it },
-                onSavePrices = { savePricesNow() },
                 pricesChangedCount = changedPricesCount,
                 onShowPriceList = { showPriceList = true },
                 scroll = topBarScroll

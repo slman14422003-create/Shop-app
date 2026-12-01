@@ -61,7 +61,7 @@ import com.shopmanager.app.data.materials.MaterialsPriceSummary
 import com.shopmanager.app.data.materials.linePrice
 import com.shopmanager.app.data.materials.priceSummary
 import androidx.compose.runtime.saveable.rememberSaveable
-import com.shopmanager.app.ui.common.AppCapsuleSearchField
+import com.shopmanager.app.ui.common.TopBarSearch
 import com.shopmanager.app.ui.common.AppSettingsState
 import com.shopmanager.app.ui.common.Formatters
 import com.shopmanager.app.ui.common.PullToRefreshContent
@@ -105,10 +105,10 @@ internal fun MaterialsHeader(
     onTogglePrices: () -> Unit,
     onShare: () -> Unit,
     onOpenDrawer: () -> Unit = {},
-    onAddNew: () -> Unit = {},
+    searchActive: Boolean = false,
+    onSearchActiveChange: (Boolean) -> Unit = {},
     searchQuery: String = "",
     onSearchQueryChange: (String) -> Unit = {},
-    onSavePrices: () -> Unit = {},
     pricesChangedCount: Int = 0,
     onShowPriceList: () -> Unit = {},
     scroll: AppTopBarScroll? = null
@@ -119,6 +119,14 @@ internal fun MaterialsHeader(
             large = true,
             scroll = scroll,
             navigation = { AppTopBarMenuButton(onOpenDrawer) },
+            search = TopBarSearch(
+                active = searchActive,
+                onActiveChange = onSearchActiveChange,
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange,
+                placeholder = if (tab == 0) "ابحث عن مادة..." else "ابحث عن سعر مادة..."
+            ),
+            maxIcons = 4,
             actions = listOfNotNull(
                 if (tab == 0) TopBarAction(
                     Icons.Default.Sell,
@@ -130,16 +138,6 @@ internal fun MaterialsHeader(
                 TopBarAction(Icons.Rounded.Share, "مشاركة", onShare),
                 if (tab == 1) TopBarAction(Icons.Default.PriceChange, "قائمة الأسعار", onShowPriceList) else null
             )
-        )
-        AppCapsuleSearchField(
-            query = searchQuery,
-            onQueryChange = onSearchQueryChange,
-            placeholder = if (tab == 0) "ابحث عن مادة..." else "ابحث عن سعر مادة...",
-            onAdd = if (tab == 0) onAddNew else null,
-            onSave = if (tab == 1) onSavePrices else null,
-            saveActive = pricesChangedCount > 0,
-            saveLabel = if (pricesChangedCount > 0) "$pricesChangedCount" else "",
-            modifier = Modifier.padding(start = AppScreenPadding, end = AppScreenPadding, bottom = AppSpaceSm)
         )
     }
 }
