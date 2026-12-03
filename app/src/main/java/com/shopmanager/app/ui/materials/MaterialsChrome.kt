@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.shopmanager.app.ui.common.appAccent
+import com.shopmanager.app.ui.common.appOnAccent
 import androidx.compose.material3.*
 import com.shopmanager.app.ui.common.Text
 import androidx.compose.runtime.*
@@ -92,6 +97,7 @@ internal fun MaterialsSummaryCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val currency = AppSettingsState.currencySymbol
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val weightCells = remember(weights) {
         buildList {
             if (weights.kilos > 0.0) add(weights.kilos to "كيلو")
@@ -113,7 +119,41 @@ internal fun MaterialsSummaryCard(
     }
 
     AppCard(modifier = modifier.tierAnimateContentSize()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = AppScreenPadding, vertical = AppSpaceMd)) {
+        if (!expanded) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "عرض التفاصيل") { expanded = true }
+                    .padding(horizontal = AppScreenPadding, vertical = AppSpaceSm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showWeights) {
+                    Text(
+                        weightCells.joinToString(" · ") { (value, label) -> "${Formatters.number(value)} $label" },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (showPrice) {
+                    Text(
+                        "${Formatters.number(prices.total)} $currency",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+                Spacer(Modifier.width(AppSpaceXs))
+                Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+        } else {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "إخفاء التفاصيل") { expanded = false }
+                .padding(horizontal = AppScreenPadding, vertical = AppSpaceMd)
+        ) {
             Row(
                 Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 verticalAlignment = Alignment.Top
@@ -206,6 +246,7 @@ internal fun MaterialsSummaryCard(
                 }
             }
         }
+        }
     }
 }
 
@@ -217,43 +258,80 @@ internal fun MaterialsTabBar(
     regularCount: Int,
     allCount: Int,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClearAll: (() -> Unit)? = null
 ) {
-    val cs = MaterialTheme.colorScheme
     val red = com.shopmanager.app.ui.common.ImportantRed
     val yellow = com.shopmanager.app.ui.common.ImportantYellow
     Row(
-        modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(cs.surfaceContainerHigh)
-            .padding(AppSpaceXs),
-        horizontalArrangement = Arrangement.spacedBy(AppSpaceXs)
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AppSpaceMd),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        MaterialsTabButton(
+        MaterialsChip(
             label = "هامة ($importantCount)",
             selected = selected == 0,
-            leadingStar = true,
             starTint = if (veryCount > 0) red else yellow,
             secondStarTint = if (veryCount > 0 && veryCount < importantCount) yellow else null,
-            onClick = { onSelect(0) },
-            modifier = Modifier.weight(1f)
+            leadingStar = true,
+            onClick = { onSelect(0) }
         )
-        MaterialsTabButton(
-            label = "ناقصة ($regularCount)",
-            selected = selected == 1,
-            leadingStar = false,
-            starTint = yellow,
-            onClick = { onSelect(1) },
-            modifier = Modifier.weight(1f)
-        )
-        MaterialsTabButton(
-            label = "الكل ($allCount)",
-            selected = selected == 2,
-            leadingStar = false,
-            starTint = yellow,
-            onClick = { onSelect(2) },
-            modifier = Modifier.weight(1f)
+        MaterialsChip(label = "ناقصة ($regularCount)", selected = selected == 1, onClick = { onSelect(1) })
+        MaterialsChip(label = "الكل ($allCount)", selected = selected == 2, onClick = { onSelect(2) })
+        Spacer(Modifier.weight(1f))
+        if (onClearAll != null) {
+            val danger = LocalSemanticColors.current.danger
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(danger.copy(alpha = 0.14f))
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "مسح الكل", onClick = onClearAll),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.Delete, contentDescription = "مسح الكل", tint = danger, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MaterialsChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    leadingStar: Boolean = false,
+    starTint: Color = Color.Unspecified,
+    secondStarTint: Color? = null
+) {
+    val cs = MaterialTheme.colorScheme
+    val bg by animateColorAsState(
+        targetValue = if (selected) appAccent() else cs.surfaceContainerHigh,
+        label = "chipBg"
+    )
+    val fg = if (selected) appOnAccent() else cs.onSurface
+    Row(
+        Modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace2),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (leadingStar) {
+            Icon(Icons.Filled.Star, contentDescription = null, tint = starTint, modifier = Modifier.size(14.dp))
+            if (secondStarTint != null) {
+                Icon(Icons.Filled.Star, contentDescription = null, tint = secondStarTint, modifier = Modifier.size(14.dp))
+            }
+        }
+        Text(
+            label,
+            color = fg,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
     }
 }

@@ -247,7 +247,7 @@ internal fun MaterialsList(
                     overallWeights = if (listTab == 2) null else ready[2] as MaterialsWeightSummary,
                     overallPrices = if (listTab == 2) null else ready[3] as MaterialsPriceSummary,
                     animate = animateSummary,
-                    modifier = Modifier.padding(bottom = AppSpace6)
+                    modifier = Modifier.padding(bottom = AppSpaceXs)
                 )
             }
         }
@@ -259,18 +259,8 @@ internal fun MaterialsList(
                 regularCount = regularItems.size,
                 allCount = materials.size,
                 onSelect = { listTab = it },
-                modifier = Modifier.padding(bottom = AppSpaceXs)
-            )
-        }
-        item(key = "listTitle") {
-            AppSectionTitle(
-                text = when (listTab) {
-                    0 -> "المواد الهامة (${visibleItems.size})"
-                    1 -> "المواد الناقصة (${visibleItems.size})"
-                    else -> "كل المواد (${visibleItems.size})"
-                },
-                modifier = Modifier.padding(horizontal = 0.dp),
-                trailing = { ClearAllButton(onClick = onClearAll) }
+                modifier = Modifier.padding(bottom = AppSpaceXs),
+                onClearAll = onClearAll
             )
         }
         if (visibleItems.isEmpty()) {
