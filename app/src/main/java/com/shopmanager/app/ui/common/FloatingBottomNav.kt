@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -332,10 +333,10 @@ private val BottomNavTabs = listOf(
     BottomNavTab(Icons.Outlined.Forum, Icons.Filled.Forum, "الدردشة", 3, dotBadge = true)
 )
 
-private val BarHeight = 60.dp
+private val BarHeight = 56.dp
 private val BarHairline = 0.5.dp
 private val BadgeRed = Color(0xFFFF3B30)
-private val ActionSlotWidth = 60.dp
+private val ActionSlotWidth = 64.dp
 private const val ActiveTabWeight = 2.3f
 
 /** رقم التبويب تحت نقطة اللمس أفقياً حسب أوزان العرض الحالية (النشط أعرض). */
@@ -385,25 +386,30 @@ fun AppBottomBar(
     val sizeSpec: FiniteAnimationSpec<IntSize> = if (reduce) snap() else MotionSpecs.contentTween()
     val fadeSpec: FiniteAnimationSpec<Float> = if (reduce) snap() else MotionSpecs.contentTween()
 
+    val cs = MaterialTheme.colorScheme
+    val dock = cs.surfaceContainer
     Box(
         modifier
             .fillMaxWidth()
             .graphicsLayer {
-                // يُقرأ في مرحلة الرسم فقط؛ يزيح الشريط بحجمه + هامش النظام السفلي.
-                translationY = (size.height + 24.dp.toPx()) * hide.value
+                translationY = size.height * hide.value
+            }
+            .background(dock)
+            .drawBehind {
+                drawLine(
+                    color = cs.outlineVariant,
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, 0f),
+                    strokeWidth = BarHairline.toPx()
+                )
             }
             .windowInsetsPadding(safeInsets)
-            .padding(start = AppScreenPadding, end = AppScreenPadding, top = 8.dp, bottom = 12.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        val cs = MaterialTheme.colorScheme
-        val shape = RoundedCornerShape(BarHeight / 2)
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(BarHeight)
-                .clip(shape)
-                .background(cs.surfaceContainerHigh)
-                .border(BarHairline, cs.outlineVariant, shape),
+                .height(BarHeight),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BottomTabsRow(
@@ -419,12 +425,6 @@ fun AppBottomBar(
                 exit = fadeOut(fadeSpec) + shrinkHorizontally(sizeSpec)
             ) {
                 Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .width(1.dp)
-                            .height(26.dp)
-                            .background(cs.outlineVariant)
-                    )
                     lastQuick?.let { CapsuleAction(it) }
                 }
             }
@@ -450,7 +450,7 @@ private fun BottomTabsRow(
     Row(
         modifier
             .fillMaxHeight()
-            .padding(horizontal = 5.dp)
+            .padding(end = 4.dp)
             .pointerInput(rtl) {
                 var hover = -1
                 detectHorizontalDragGestures(
@@ -528,7 +528,7 @@ private fun BottomNavItem(
             badgeScale.snapTo(1f)
         }
     }
-    val base = cs.surfaceContainerHigh
+    val base = cs.surfaceContainer
     val pillColor by animateColorAsState(
         targetValue = if (selected) accent.copy(alpha = 0.16f).compositeOver(base) else base,
         animationSpec = if (reduce) snap() else MotionSpecs.contentTween(),
@@ -613,7 +613,7 @@ private fun BoxScope.TabBadge(count: Int, dot: Boolean, scale: () -> Float) {
                 .size(10.dp)
                 .clip(CircleShape)
                 .background(BadgeRed)
-                .border(1.5.dp, cs.surfaceContainerHigh, CircleShape)
+                .border(1.5.dp, cs.surfaceContainer, CircleShape)
         )
     } else {
         Box(
@@ -624,7 +624,7 @@ private fun BoxScope.TabBadge(count: Int, dot: Boolean, scale: () -> Float) {
                 .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                 .clip(CircleShape)
                 .background(BadgeRed)
-                .border(1.5.dp, cs.surfaceContainerHigh, CircleShape)
+                .border(1.5.dp, cs.surfaceContainer, CircleShape)
                 .padding(horizontal = 3.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -675,10 +675,10 @@ private fun CapsuleAction(action: QuickAction) {
     ) {
         Box(
             Modifier
-                .size(BarHeight - 14.dp)
+                .size(BarHeight - 8.dp)
                 .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
                 .clip(CircleShape)
-                .background(accent.copy(alpha = 0.16f).compositeOver(cs.surfaceContainerHigh)),
+                .background(accent),
             contentAlignment = Alignment.Center
         ) {
             // دوران + crossfade عند التحول بين + و ✓ (LOW: تلاشٍ فقط).
@@ -706,7 +706,7 @@ private fun CapsuleAction(action: QuickAction) {
                 Icon(
                     icon,
                     contentDescription = action.contentDescription,
-                    tint = accent,
+                    tint = appOnAccent(),
                     modifier = Modifier
                         .size(26.dp)
                         .graphicsLayer { rotationZ = rotation.value }

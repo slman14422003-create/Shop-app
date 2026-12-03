@@ -42,6 +42,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.People
@@ -167,6 +171,8 @@ fun DebtsScreen(
     val showShareChoice = remember { mutableStateOf(false) }
     val showShareConfirm = remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(DebtFilter.ALL) }
+    var sort by rememberSaveable { mutableStateOf(DebtSort.NEWEST) }
+    var overdueExpanded by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var openId by remember { mutableStateOf<String?>(null) }
     val haptics = LocalHapticFeedback.current
     val snackbarHost = remember { SnackbarHostState() }
@@ -277,8 +283,23 @@ fun DebtsScreen(
                 state.persons.associate { it.id to maxOf(latestDebt[it.id] ?: 0L, it.createdAt) }
             }
             val statuses = statusesState.value ?: emptyMap()
-            val groupsState = com.shopmanager.app.ui.common.rememberComputed(searched, statusesState.value, filter, lastActivityState.value) {
-                buildDebtGroups(searched, statusesState.value ?: emptyMap(), filter, lastActivityState.value ?: emptyMap())
+            val groupsState = com.shopmanager.app.ui.common.rememberComputed(searched, statusesState.value, filter, sort, lastActivityState.value) {
+                buildDebtGroups(searched, statusesState.value ?: emptyMap(), filter, sort, lastActivityState.value ?: emptyMap())
+            }
+            val chipCounts = remember(state.persons, statuses) {
+                val m = HashMap<DebtFilter, Int>()
+                m[DebtFilter.ALL] = state.persons.size
+                for (p in state.persons) {
+                    val f = when (statuses[p.id]?.bucket) {
+                        DebtBucket.OVERDUE -> DebtFilter.OVERDUE
+                        DebtBucket.TODAY -> DebtFilter.TODAY
+                        DebtBucket.THIS_WEEK -> DebtFilter.THIS_WEEK
+                        DebtBucket.PAID -> DebtFilter.PAID
+                        else -> null
+                    }
+                    if (f != null) m[f] = (m[f] ?: 0) + 1
+                }
+                m
             }
             val groupsReady = statusesState.value != null && lastActivityState.value != null && groupsState.value != null
             val groups = groupsState.value ?: emptyList()
@@ -307,18 +328,34 @@ fun DebtsScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = AppScreenPadding),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    DebtFilter.values().forEach { option ->
-                        AppPillChip(
-                            label = option.label,
-                            selected = filter == option,
-                            onClick = { filter = option; openId = null },
-                            selectedColor = appAccent(),
-                            selectedContentColor = appOnAccent()
-                        )
+                    Spacer(Modifier.width(AppScreenPadding))
+                    SortButton(sort = sort, onSelect = { sort = it; openId = null })
+                    Box(
+                        Modifier
+                            .padding(horizontal = 8.dp)
+                            .width(1.dp)
+                            .height(22.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant)
+                    )
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState())
+                            .padding(end = AppScreenPadding),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DebtFilter.values().forEach { option ->
+                            DebtFilterChip(
+                                option = option,
+                                count = chipCounts[option] ?: 0,
+                                selected = filter == option,
+                                onClick = { filter = option; openId = null }
+                            )
+                        }
                     }
                 }
             }
@@ -356,10 +393,17 @@ fun DebtsScreen(
                 ) {
                     item(key = "stats") { StatsRow(state.totalPersons, state.totalDebts, state.totalAmount) }
                     groups.forEach { group ->
+                        val collapsible = group.bucket == DebtBucket.OVERDUE && filter == DebtFilter.ALL
+                        val expanded = !collapsible || (overdueExpanded ?: (group.persons.size <= 3))
                         stickyHeader(key = "header_${group.bucket.name}", contentType = "header") {
-                            GroupHeader(group)
+                            GroupHeader(
+                                group = group,
+                                collapsible = collapsible,
+                                expanded = expanded,
+                                onToggle = { overdueExpanded = !expanded }
+                            )
                         }
-                        itemsIndexed(group.persons, key = { _, person -> person.id }, contentType = { _, _ -> "person" }) { index, person ->
+                        itemsIndexed(if (expanded) group.persons else emptyList(), key = { _, person -> person.id }, contentType = { _, _ -> "person" }) { index, person ->
                             val status = statuses[person.id] ?: PersonStatus(DebtBucket.LATER, -1)
                             SwipeRevealRow(
                                 person = person,
@@ -518,24 +562,25 @@ private fun EmptyState(
 
 private class DebtGroup(val bucket: DebtBucket, val title: String, val persons: List<Person>, val subtotal: Double)
 
-private fun buildDebtGroups(persons: List<Person>, statuses: Map<String, PersonStatus>, filter: DebtFilter, lastActivity: Map<String, Long>): List<DebtGroup> {
+private fun buildDebtGroups(persons: List<Person>, statuses: Map<String, PersonStatus>, filter: DebtFilter, sort: DebtSort, lastActivity: Map<String, Long>): List<DebtGroup> {
     fun pick(bucket: DebtBucket) = persons.filter { statuses[it.id]?.bucket == bucket }
     val order = when (filter) {
-        DebtFilter.ALL -> listOf(DebtBucket.OVERDUE, DebtBucket.TODAY, DebtBucket.THIS_WEEK, DebtBucket.LATER, DebtBucket.PAID)
+        DebtFilter.ALL -> listOf(DebtBucket.TODAY, DebtBucket.THIS_WEEK, DebtBucket.LATER, DebtBucket.PAID, DebtBucket.OVERDUE)
         DebtFilter.TODAY -> listOf(DebtBucket.TODAY)
         DebtFilter.OVERDUE -> listOf(DebtBucket.OVERDUE)
         DebtFilter.THIS_WEEK -> listOf(DebtBucket.THIS_WEEK)
         DebtFilter.PAID -> listOf(DebtBucket.PAID)
     }
+    fun due(p: Person): Int = statuses[p.id]?.days?.takeIf { it >= 0 } ?: Int.MAX_VALUE
+    val comparator: Comparator<Person> = when (sort) {
+        DebtSort.NEWEST -> compareByDescending<Person> { lastActivity[it.id] ?: 0L }.thenByDescending { it.amount }
+        DebtSort.OLDEST -> compareBy<Person> { lastActivity[it.id] ?: 0L }.thenByDescending { it.amount }
+        DebtSort.AMOUNT -> compareByDescending<Person> { it.amount }.thenByDescending { lastActivity[it.id] ?: 0L }
+        DebtSort.DUE -> compareBy<Person> { due(it) }.thenByDescending { lastActivity[it.id] ?: 0L }
+        DebtSort.NAME -> compareBy<Person> { it.name.trim() }
+    }
     return order.mapNotNull { bucket ->
-        val list = pick(bucket).let { l ->
-            when (bucket) {
-                DebtBucket.OVERDUE -> l.sortedWith(compareByDescending<Person> { statuses[it.id]?.days ?: 0 }.thenByDescending { it.amount })
-                DebtBucket.TODAY, DebtBucket.THIS_WEEK -> l.sortedWith(compareBy<Person> { statuses[it.id]?.days ?: 0 }.thenByDescending { it.amount })
-                // الأحدث أولاً داخل «لاحقاً» و«مسدّد» (المجموعات الأهم تبقى أعلى القائمة دائماً).
-                else -> l.sortedWith(compareByDescending<Person> { lastActivity[it.id] ?: 0L }.thenByDescending { it.amount })
-            }
-        }
+        val list = pick(bucket).sortedWith(comparator)
         if (list.isEmpty()) null else DebtGroup(
             bucket,
             when (bucket) {
@@ -551,18 +596,108 @@ private fun buildDebtGroups(persons: List<Person>, statuses: Map<String, PersonS
     }
 }
 
+enum class DebtSort(val label: String) {
+    NEWEST("الأحدث إضافة"),
+    OLDEST("الأقدم إضافة"),
+    AMOUNT("الأعلى مبلغاً"),
+    DUE("الأقرب موعداً"),
+    NAME("حسب الاسم")
+}
+
+@Composable
+private fun SortButton(sort: DebtSort, onSelect: (DebtSort) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    val active = sort != DebtSort.NEWEST
+    Box {
+        Box(
+            Modifier
+                .size(AppMinTouchTarget)
+                .clip(CircleShape)
+                .background(if (active) appAccent().copy(alpha = 0.16f) else cs.surfaceContainerHigh)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "فرز") { open = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.Sort,
+                contentDescription = "فرز",
+                tint = if (active) appAccent() else cs.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DebtSort.values().forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            option.label,
+                            fontWeight = if (option == sort) FontWeight.Bold else FontWeight.Normal,
+                            color = if (option == sort) appAccent() else cs.onSurface
+                        )
+                    },
+                    trailingIcon = {
+                        if (option == sort) Icon(Icons.Default.Check, contentDescription = null, tint = appAccent(), modifier = Modifier.size(18.dp))
+                    },
+                    onClick = { open = false; onSelect(option) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebtFilterChip(option: DebtFilter, count: Int, selected: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val accent = appAccent()
+    val showCount = option != DebtFilter.ALL && count > 0
+    val countColor = if (option == DebtFilter.OVERDUE) DebtColorOverdue else cs.onSurfaceVariant
+    Box(
+        Modifier
+            .heightIn(min = AppMinTouchTarget)
+            .clip(CircleShape)
+            .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .background(if (selected) accent else cs.surfaceContainerHigh)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                option.label,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = AppCaptionLargeSize),
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) appOnAccent() else cs.onSurface,
+                maxLines = 1
+            )
+            if (showCount) {
+                Text(
+                    Formatters.number(count.toDouble()),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) appOnAccent().copy(alpha = 0.85f) else countColor
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun bucketColor(bucket: DebtBucket): Color {
     return bucket.fixedColor()
 }
 
 @Composable
-private fun GroupHeader(group: DebtGroup) {
+private fun GroupHeader(group: DebtGroup, collapsible: Boolean = false, expanded: Boolean = true, onToggle: () -> Unit = {}) {
     val color = bucketColor(group.bucket)
     Row(
         Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
+            .then(if (collapsible) Modifier.clickable(onClick = onToggle) else Modifier)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -580,6 +715,15 @@ private fun GroupHeader(group: DebtGroup) {
             style = MaterialTheme.typography.labelMedium.copy(fontSize = AppCaptionLargeSize),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (collapsible) {
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
         Spacer(Modifier.weight(1f))
         if (group.bucket != DebtBucket.PAID) {
             Text(
