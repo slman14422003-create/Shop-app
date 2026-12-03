@@ -369,9 +369,9 @@ internal fun BubbleBody(
     onImage: () -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
-    val base = if (mine) cs.onSurface else cs.surfaceContainerHigh
-    val bg = if (highlight) lerp(base, cs.primary, 0.3f) else base
-    val fg = if (mine) cs.surface else cs.onSurface
+    val base = if (mine) com.shopmanager.app.ui.common.appAccent() else cs.surfaceContainerHigh
+    val bg = if (highlight) lerp(base, cs.onSurface, 0.25f) else base
+    val fg = if (mine) com.shopmanager.app.ui.common.appOnAccent() else cs.onSurface
     val shape = RoundedCornerShape(
         topStart = 18.dp, topEnd = 18.dp,
         bottomStart = if (mine) 5.dp else 18.dp,

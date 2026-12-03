@@ -355,8 +355,17 @@ fun ConversationScreen(
 
     fun nameOf(uid: String) = if (uid == viewModel.me) "أنت" else viewModel.otherName
 
+    androidx.activity.compose.BackHandler(enabled = search.active) { viewModel.closeSearch() }
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val contentAlpha = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(220),
+        label = "chatContentEnter"
+    )
+
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = cs.background,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
         snackbarHost = { GlassSnackbarHost(snackbar) },
         topBar = {
@@ -436,7 +445,7 @@ fun ConversationScreen(
             )
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize().padding(padding).graphicsLayer { alpha = contentAlpha.value }) {
             if (!msgState.loading && msgState.messages.isEmpty()) {
                 AppEmptyState(Icons.Default.Forum, "ابدأ المحادثة مع ${viewModel.otherName}\nاكتب رسالة أو اضغط مطولاً على المايك")
             } else {
