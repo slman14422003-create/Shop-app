@@ -333,7 +333,7 @@ private val BottomNavTabs = listOf(
     BottomNavTab(Icons.Outlined.Forum, Icons.Filled.Forum, "الدردشة", 3, dotBadge = true)
 )
 
-private val BarHeight = 56.dp
+private val BarHeight = 60.dp
 private val BarHairline = 0.5.dp
 private val BadgeRed = Color(0xFFFF3B30)
 private val ActionSlotWidth = 64.dp
@@ -564,14 +564,14 @@ private fun BottomNavItem(
         ) {
             Box(
                 Modifier
-                    .size(24.dp)
+                    .size(28.dp)
                     .graphicsLayer { scaleX = iconScale.value; scaleY = iconScale.value }
             ) {
                 Icon(
                     imageVector = if (selected) tab.selectedIcon else tab.icon,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(28.dp)
                 )
                 if (badge > 0) TabBadge(count = badge, dot = tab.dotBadge, scale = { badgeScale.value })
             }
@@ -583,8 +583,8 @@ private fun BottomNavItem(
                 Text(
                     tab.label,
                     color = tint,
-                    fontSize = 12.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
@@ -708,7 +708,7 @@ private fun CapsuleAction(action: QuickAction) {
                     contentDescription = action.contentDescription,
                     tint = appOnAccent(),
                     modifier = Modifier
-                        .size(26.dp)
+                        .size(28.dp)
                         .graphicsLayer { rotationZ = rotation.value }
                 )
             }

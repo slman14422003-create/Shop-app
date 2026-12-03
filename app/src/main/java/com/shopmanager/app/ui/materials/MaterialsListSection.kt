@@ -115,7 +115,7 @@ internal fun MaterialsHeader(
 ) {
     Column(Modifier.fillMaxWidth()) {
         AppTopBar(
-            title = if (tab == 0) "المواد والأسعار" else "الأسعار",
+            title = if (tab == 0) "المواد" else "الأسعار",
             large = true,
             scroll = scroll,
             navigation = { AppTopBarMenuButton(onOpenDrawer) },
