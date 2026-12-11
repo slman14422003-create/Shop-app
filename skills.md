@@ -33,3 +33,12 @@
 ## Commands
 - ./gradlew :app:compileDebugKotlin
 - ./gradlew :app:testDebugUnitTest
+
+## Task: item picker, unit names, manual order
+- data/materials/MaterialsModels.kt: `MaterialUnit.display` / `displayUnit()`; stored unit text stays "لوقية" (old data and old app versions keep working), only the shown name is "وقية"; `fromLabel` accepts both; new `Material.manualOrder`
+- util/UnitNames.kt (pure): stored <-> display mapping; one constant to change the shown spelling
+- data/materials/MaterialOrdering.kt (pure): alphabetical by default, manualOrder first; `ranksAfterMove` permutes only the slots of the dragged list
+- ui/materials/RowReorder.kt + MaterialsListSection.kt: long-press drag in LazyColumn, auto-scroll, same-priority swaps only, reset button
+- data/materials/SmartSuggestions.kt (pure) + MaterialsViewModel.smartSuggestions: reason-labelled suggestion strip
+- ui/materials/MaterialCatalogScreen.kt: "+" in top bar, strip, "in shortages" marker, plain group headers
+- Firestore: new optional field `manualOrder` on materials docs; included in backup/restore
