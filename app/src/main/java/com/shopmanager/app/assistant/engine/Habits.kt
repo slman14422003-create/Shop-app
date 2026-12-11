@@ -25,10 +25,79 @@ class HabitBook(
 
     private fun key(name: String) = ArabicText.normalize(name.trim())
 
+    private fun hourOf(at: Long, zoneOffsetHours: Int): Int =
+        (((at / 3_600_000L) + zoneOffsetHours) % 24).toInt().let { if (it < 0) it + 24 else it }
+
+    private fun capped(): HabitBook {
+        val tooMany = usage.size > MAX_KEYS || pairs.size > MAX_KEYS || choices.size > MAX_CHOICES ||
+            pairs.values.any { it.size > MAX_PARTNERS }
+        if (!tooMany) return this
+        val keepU = usage.entries.sortedByDescending { it.value }.take(MAX_KEYS).associate { it.key to it.value }
+        val keepP = pairs.filterKeys { it in keepU }.mapValues { (_, m) ->
+            m.entries.sortedByDescending { it.value }.take(MAX_PARTNERS).associate { it.key to it.value }
+        }
+        val keepC = choices.entries.sortedByDescending { it.value }.take(MAX_CHOICES).associate { it.key to it.value }
+        return copy(
+            usage = keepU,
+            units = units.filterKeys { it in keepU },
+            qty = qty.filterKeys { it in keepU },
+            pairs = keepP,
+            choices = keepC,
+            shortageLog = shortageLog.filterKeys { it in keepU }
+        )
+    }
+
+    fun unrecord(cmd: Command, at: Long, zoneOffsetHours: Int = 3): HabitBook {
+        if (cmd.intent == Intent.UNKNOWN) return this
+        var b = this
+        val hr = hourOf(at, zoneOffsetHours)
+        val hrs = b.hours[cmd.intent.name]
+        if (hrs != null && hrs.size == 24 && hrs[hr] > 0) {
+            val h = hrs.toMutableList()
+            h[hr] = h[hr] - 1
+            b = b.copy(hours = b.hours + (cmd.intent.name to h))
+        }
+        if (cmd.intent != Intent.ADD_SHORTAGE) return b
+        val u = b.usage.toMutableMap()
+        val un = b.units.toMutableMap()
+        val q = b.qty.toMutableMap()
+        val lg = b.shortageLog.toMutableMap()
+        val tracked = cmd.materials.filter { it.level != MatchLevel.NEW && it.level != MatchLevel.NONE }
+        for (m in tracked) {
+            val k = key(m.name)
+            val c = (u[k] ?: 0) - 1
+            if (c > 0) u[k] = c else u.remove(k)
+            if (!m.fromHabit && (m.unit != null || m.pack != null)) {
+                val uk = (m.unit ?: "") + "|" + (m.pack ?: "")
+                val mm = (un[k] ?: emptyMap()).toMutableMap()
+                val n = (mm[uk] ?: 0) - 1
+                if (n > 0) mm[uk] = n else mm.remove(uk)
+                if (mm.isEmpty()) un.remove(k) else un[k] = mm
+            }
+            if (!m.fromHabit && m.quantity != null) {
+                val l = (q[k] ?: emptyList()).toMutableList()
+                val i = l.lastIndexOf(m.quantity)
+                if (i >= 0) l.removeAt(i)
+                if (l.isEmpty()) q.remove(k) else q[k] = l
+            }
+            val log = (lg[k] ?: emptyList()).filter { it != at }
+            if (log.isEmpty()) lg.remove(k) else lg[k] = log
+        }
+        val ps = b.pairs.toMutableMap()
+        val keys = tracked.map { key(it.name) }.distinct()
+        for (a in keys) for (c in keys) if (a != c) {
+            val mm = (ps[a] ?: emptyMap()).toMutableMap()
+            val n = (mm[c] ?: 0) - 1
+            if (n > 0) mm[c] = n else mm.remove(c)
+            if (mm.isEmpty()) ps.remove(a) else ps[a] = mm
+        }
+        return b.copy(usage = u, units = un, qty = q, pairs = ps, shortageLog = lg)
+    }
+
     fun record(cmd: Command, at: Long, zoneOffsetHours: Int = 3): HabitBook {
         if (cmd.intent == Intent.UNKNOWN) return this
         var b = this
-        val hr = (((at / 3_600_000L) + zoneOffsetHours) % 24).toInt().let { if (it < 0) it + 24 else it }
+        val hr = hourOf(at, zoneOffsetHours)
         val h = (b.hours[cmd.intent.name] ?: List(24) { 0 }).toMutableList()
         h[hr] = h[hr] + 1
         b = b.copy(hours = b.hours + (cmd.intent.name to h))
@@ -58,7 +127,7 @@ class HabitBook(
                 mm[c] = (mm[c] ?: 0) + 1
                 ps[a] = mm
             }
-            b = b.copy(usage = u, units = un, qty = q, pairs = ps, shortageLog = lg)
+            b = b.copy(usage = u, units = un, qty = q, pairs = ps, shortageLog = lg).capped()
         }
         return b
     }
@@ -69,8 +138,13 @@ class HabitBook(
         if (r.isEmpty() || r == n) return ChoiceLearn(this, null)
         val k = "$r|$n"
         val c = (choices[k] ?: 0) + 1
-        val nb = copy(choices = choices + (k to c))
+        val nb = copy(choices = choices + (k to c)).capped()
         return ChoiceLearn(nb, if (c >= 2) AliasLearn(raw.trim(), name) else null)
+    }
+
+    fun forgetChoice(raw: String, name: String): HabitBook {
+        val k = key(raw) + "|" + key(name)
+        return if (k in choices) copy(choices = choices - k) else this
     }
 
     fun usualUnit(name: String): Pair<String?, String?>? {
@@ -160,13 +234,17 @@ class HabitBook(
             mergeMap(units, other.units) { x, y -> mergeMap(x, y) { p, q -> p + q } },
             mergeMap(qty, other.qty) { x, y -> (x + y).takeLast(15) },
             mergeMap(pairs, other.pairs) { x, y -> mergeMap(x, y) { p, q -> p + q } },
-            mergeMap(hours, other.hours) { x, y -> x.zip(y) { p, q -> p + q } },
+            mergeMap(hours, other.hours) { x, y -> if (x.size == y.size) x.zip(y) { p, q -> p + q } else x },
             mergeMap(choices, other.choices) { x, y -> x + y },
             mergeMap(shortageLog, other.shortageLog) { x, y -> (x + y).distinct().sorted().takeLast(12) }
-        )
+        ).capped()
     }
 
     companion object {
+        private const val MAX_KEYS = 800
+        private const val MAX_PARTNERS = 12
+        private const val MAX_CHOICES = 300
+
         fun fromText(text: String): HabitBook {
             val usage = HashMap<String, Int>()
             val units = HashMap<String, MutableMap<String, Int>>()

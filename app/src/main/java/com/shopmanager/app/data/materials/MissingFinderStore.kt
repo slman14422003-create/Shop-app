@@ -301,6 +301,7 @@ class MissingFinderStore(context: Context) {
         }
         statsMap = st
         pairsMap = pairs
+        refreshBulkWindows()
         loaded = true
         _version.value = _version.value + 1
     }
@@ -363,7 +364,7 @@ class MissingFinderStore(context: Context) {
                     avgLife = life,
                     recent = (old.recent.toList() + now).takeLast(MAX_TS).toLongArray(),
                     recentQty = (old.recentQty.toList() + q).takeLast(MAX_Q).toIntArray(),
-                    recentUnits = (old.recentUnits + e.unit).takeLast(MAX_Q)
+                    recentUnits = (if (e.unit.isBlank()) old.recentUnits else old.recentUnits + e.unit).takeLast(MAX_Q)
                 )
                 if (e.batch.isNotEmpty()) batches.getOrPut(e.batch) { ArrayList() }.add(k)
             }
@@ -408,7 +409,7 @@ class MissingFinderStore(context: Context) {
                     recent = (ex.recent.toList() + moved.recent.toList()).sorted().takeLast(MAX_TS).toLongArray(),
                     name = e.name,
                     weekdays = IntArray(7) { ex.weekdays[it] + moved.weekdays[it] },
-                    wdW = FloatArray(7) { decayed(ex, e.ts)[it] + decayed(moved, e.ts)[it] },
+                    wdW = decayed(ex, e.ts).let { a -> decayed(moved, e.ts).let { b -> FloatArray(7) { i -> a[i] + b[i] } } },
                     wdT = e.ts
                 )
             }
@@ -465,7 +466,7 @@ class MissingFinderStore(context: Context) {
         onDone: () -> Unit = {}
     ) {
         post(onDone) {
-            listOf(ev(AiEvent.ADDED, name, qty = quantity.toInt().coerceAtLeast(1), unit = unit, important = important, batch = batch))
+            listOf(ev(AiEvent.ADDED, name, qty = quantity.roundToInt().coerceAtLeast(1), unit = unit, important = important, batch = batch))
         }
     }
 
@@ -729,8 +730,7 @@ class MissingFinderStore(context: Context) {
         if (!loaded) { dbg("suggested: store not loaded"); return emptyList() }
         val now = System.currentTimeMillis()
         val skip = exclude.map { key(it) }.toHashSet()
-        dbg("suggested: items=${items.size} stats=${statsMap.size} pending=${skip.size} matched=${items.count { statsMap.containsKey(key(it.name)) }}")
-        refreshBulkWindows()
+        dbg("suggested: items=${items.size} stats=${statsMap.size} pending=${skip.size}")
         val partnerBoost = HashMap<String, Double>()
         for (p in exclude) {
             val m = pairsMap[key(p)] ?: continue
@@ -810,8 +810,9 @@ class MissingFinderStore(context: Context) {
         val now = System.currentTimeMillis()
         val skip = exclude.map { key(it) }.toHashSet()
         val nameOf = displayName(catalog)
+        val inCatalog = catalog.map { key(it.name) }.toHashSet()
         return statsMap.entries
-            .filter { it.key !in skip && isDue(it.value, now) && it.value.exists <= it.value.added }
+            .filter { it.key !in skip && (inCatalog.isEmpty() || it.key in inCatalog) && isDue(it.value, now) && it.value.exists <= it.value.added }
             .map { nameOf(it) to score(it.value, now) }
             .filter { it.first.isNotBlank() && it.second > 0.0 }
             .sortedByDescending { it.second }
@@ -842,8 +843,9 @@ class MissingFinderStore(context: Context) {
         val now = System.currentTimeMillis()
         val skip = exclude.map { key(it) }.toHashSet()
         val nameOf = displayName(catalog)
+        val inCatalog = catalog.map { key(it.name) }.toHashSet()
         return statsMap.entries
-            .filter { it.key !in skip && !inCooldown(it.value, now) && recentCount(it.value, now) >= 3 && it.value.exists <= it.value.added }
+            .filter { it.key !in skip && (inCatalog.isEmpty() || it.key in inCatalog) && !inCooldown(it.value, now) && recentCount(it.value, now) >= 3 && it.value.exists <= it.value.added }
             .sortedByDescending { recentCount(it.value, now) }
             .map { nameOf(it) }
             .filter { it.isNotBlank() }
@@ -862,10 +864,11 @@ class MissingFinderStore(context: Context) {
             for ((other, c) in m) if (c >= 2 && other !in skip) sums[other] = (sums[other] ?: 0) + c
         }
         val nameOf = displayName(catalog)
+        val inCatalog = catalog.map { key(it.name) }.toHashSet()
         return sums.entries
-            .filter { e -> statsMap[e.key]?.let { !inCooldown(it, now) && it.exists <= it.added } ?: false }
+            .filter { e -> (inCatalog.isEmpty() || e.key in inCatalog) && (statsMap[e.key]?.let { !inCooldown(it, now) && it.exists <= it.added } ?: false) }
             .sortedByDescending { it.value }
-            .mapNotNull { e -> statsMap.entries.firstOrNull { it.key == e.key }?.let { nameOf(it) } }
+            .mapNotNull { e -> statsMap[e.key]?.let { nameOf(java.util.AbstractMap.SimpleEntry(e.key, it)) } }
             .filter { it.isNotBlank() }
             .take(limit)
     }
@@ -880,7 +883,7 @@ class MissingFinderStore(context: Context) {
         if (s.added == 0) return null
         // الكمية "المعتادة" = الوسيط لآخر الطلبات، والوحدة الأكثر استعمالاً (بدل آخر قيمة فقط).
         val qty = if (s.recentQty.size >= 3) s.recentQty.sorted()[s.recentQty.size / 2] else s.qty
-        val unit = s.recentUnits.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: s.unit
+        val unit = s.recentUnits.filter { it.isNotBlank() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: s.unit
         return qty to MaterialUnit.fromLabel(unit)
     }
 
@@ -894,8 +897,9 @@ class MissingFinderStore(context: Context) {
         val now = System.currentTimeMillis()
         val skip = exclude.map { key(it) }.toHashSet()
         val nameOf = displayName(catalog)
+        val inCatalog = catalog.map { key(it.name) }.toHashSet()
         return statsMap.entries
-            .filter { it.key !in skip && isWeekdayDue(it.value, now) }
+            .filter { it.key !in skip && (inCatalog.isEmpty() || it.key in inCatalog) && isWeekdayDue(it.value, now) }
             .sortedByDescending { e ->
                 val p = patternOf(e.value, now)
                 if (p == null) 0.0 else (p.hits.toDouble() / p.total) * (p.hits / (p.hits + 1.5))

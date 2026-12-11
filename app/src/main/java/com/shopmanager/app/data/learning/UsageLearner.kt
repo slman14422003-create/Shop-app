@@ -1,6 +1,7 @@
 package com.shopmanager.app.data.learning
 
 import android.content.Context
+import com.shopmanager.app.assistant.engine.ArabicText
 import com.shopmanager.app.assistant.engine.HabitSuggestions
 import com.shopmanager.app.assistant.engine.RecurringAlert
 import com.shopmanager.app.data.materials.MaterialCatalogItem
@@ -137,7 +138,9 @@ class UsageLearner(context: Context) {
         if (stale.isNotEmpty()) {
             cands += Cand(HomeSuggestion(SuggestionKind.STALE_MATERIALS, stale), 2.4 + stale.size * 0.2)
         }
-        HabitSuggestions.candidate(recurring)?.let { c ->
+        val busy = currentShortages.map { ArabicText.normalize(it.trim()) }.toHashSet() + due.map { ArabicText.normalize(it.trim()) }
+        val freshRecurring = recurring.filter { ArabicText.normalize(it.name.trim()) !in busy }
+        HabitSuggestions.candidate(freshRecurring)?.let { c ->
             cands += Cand(HomeSuggestion(SuggestionKind.RECURRING_BUY, c.names, c.alerts), c.priority)
         }
         habit(UsageArea.MISSING_FINDER, slot)?.let {

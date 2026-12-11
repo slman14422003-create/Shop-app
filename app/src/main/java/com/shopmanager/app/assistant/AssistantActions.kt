@@ -175,6 +175,7 @@ class AssistantActions(private val app: Application) {
         val updatedNames = ArrayList<String>()
         val restores = ArrayList<suspend () -> Unit>()
         var topOrder = (data.materials.minOfOrNull { it.order } ?: 0L) - 1
+        val batchId = if (cmd.materials.size > 1) "as" + System.currentTimeMillis() else ""
         for (m in cmd.materials) {
             val existing = data.materials.firstOrNull { same(it.name, m.name) }
             if (existing != null) {
@@ -183,7 +184,6 @@ class AssistantActions(private val app: Application) {
                     val nu = m.unit ?: existing.unit
                     SelfChangeLedger.markMaterialWritten(app, existing.id, RemoteChangeProcessor.materialSignature(existing.name, m.quantity, nu))
                     mats.updateMaterial(existing.id, existing.name, m.quantity, nu, existing.section, existing.notes)
-                    LearningHub.store(app).recordAdded(existing.name, m.quantity, nu, cmd.important)
                     updatedNames.add(existing.name + " (" + Formatters.number(m.quantity) + " " + nu + ")")
                     val old = existing
                     restores.add { mats.updateMaterial(old.id, old.name, old.quantity, old.unit, old.section, old.notes) }
@@ -204,7 +204,7 @@ class AssistantActions(private val app: Application) {
                 SelfChangeLedger.markMaterialWritten(app, newId, RemoteChangeProcessor.materialSignature(m.name, qty, unit))
             }
             if (cmd.important) { mats.setImportant(id, true, topOrder); topOrder -= 1 }
-            LearningHub.store(app).recordAdded(m.name, qty, unit, cmd.important)
+            LearningHub.store(app).recordAdded(m.name, qty, unit, cmd.important, batchId)
             ids.add(id); added.add(m.name)
         }
         if (added.isEmpty() && starredNames.isEmpty() && updatedNames.isEmpty()) return Outcome("موجودة مسبقاً", skipped.joinToString("، ") + " بالنواقص أصلاً", success = false)

@@ -5,8 +5,10 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.shopmanager.app.data.FirebaseModule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
@@ -76,25 +78,34 @@ object AiEventSync {
         val ok = runCatching {
             db.collection(COLLECTION).document(e.id).set(toMap(e)).addOnFailureListener { }
         }.isSuccess
-        if (!ok && retryQueue.size < RETRY_MAX) retryQueue.add(e)
+        if (ok) drainRetryQueue() else if (retryQueue.size < RETRY_MAX) retryQueue.add(e)
     }
 
     fun writeAll(events: List<AiEvent>) {
+        if (commit(events)) drainRetryQueue()
+    }
+
+    private fun commit(events: List<AiEvent>): Boolean {
+        var allOk = true
         events.chunked(BATCH_LIMIT).forEach { chunk ->
             val ok = runCatching {
                 val batch = db.batch()
                 chunk.forEach { batch.set(db.collection(COLLECTION).document(it.id), toMap(it)) }
                 batch.commit().addOnFailureListener { }
             }.isSuccess
-            if (!ok) chunk.forEach { if (retryQueue.size < RETRY_MAX) retryQueue.add(it) }
+            if (!ok) {
+                allOk = false
+                chunk.forEach { if (retryQueue.size < RETRY_MAX) retryQueue.add(it) }
+            }
         }
+        return allOk
     }
 
     private fun drainRetryQueue() {
         if (retryQueue.isEmpty()) return
         val pending = ArrayList<AiEvent>()
         while (true) pending.add(retryQueue.poll() ?: break)
-        writeAll(pending)
+        commit(pending)
     }
 
     /** يبث الأحداث الجديدة/المعدّلة فقط (أول لقطة تحمل كل المحفوظ). */
@@ -134,7 +145,7 @@ object AiEventSync {
             }
         drainRetryQueue()
         awaitClose { reg.remove() }
-    }
+    }.buffer(Channel.UNLIMITED)
 
     /** حذف الأحداث الأقدم من [PURGE_AFTER_DAYS] (دفعة واحدة كحد أقصى لكل استدعاء). */
     suspend fun purgeOld() {

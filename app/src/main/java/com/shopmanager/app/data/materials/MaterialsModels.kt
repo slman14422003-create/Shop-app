@@ -1,5 +1,7 @@
 package com.shopmanager.app.data.materials
 
+import com.shopmanager.app.util.UnitNames
+
 /**
  * Fixed unit choices for a spice shop (بزورية) - weight is always picked from
  * these options, never free-typed. "unit" is still stored in Firestore as a
@@ -33,10 +35,28 @@ enum class MaterialUnit(val label: String) {
         fun fromLabel(label: String): MaterialUnit = when (label) {
             "كغ", "كيلو" -> KG
             "" -> NONE
-            else -> entries.find { it.label == label } ?: KG
+            else -> entries.find { it.label == label }
+                // أي كتابة أخرى للوقية (وقية / أوقية ...) تُقرأ كما لو كُتبت بالاسم المخزَّن.
+                ?: UnitNames.canonical(label)?.let { stored -> entries.find { it.label == stored } }
+                ?: KG
         }
     }
 }
+
+/**
+ * الاسم الذي يراه المستخدم للوحدة. [MaterialUnit.label] يبقى النص المخزَّن في السحابة
+ * (للتوافق مع البيانات القديمة)، أما هنا فالوقية تُعرض باسمها الأصلي «وقية».
+ */
+val MaterialUnit.display: String
+    get() = when (this) {
+        MaterialUnit.OKE -> UnitNames.DISPLAY_OKE
+        MaterialUnit.HALF_OKE -> UnitNames.DISPLAY_HALF_OKE
+        MaterialUnit.QUARTER_OKE -> UnitNames.DISPLAY_QUARTER_OKE
+        else -> label
+    }
+
+/** نفس [display] لكن انطلاقاً من النص المخزَّن (مثل Material.unit). */
+fun displayUnit(stored: String): String = UnitNames.display(stored)
 
 /**
  * A "material" here is a shortage entry, not a stock count: every row in
@@ -72,7 +92,11 @@ data class Material(
     // a list. Marking a material important reassigns this to one less than
     // the current minimum, which is what actually moves it to the top.
     val order: Long = 0L,
-    val itemId: String = ""
+    val itemId: String = "",
+    // FEATURE ADDED (ترتيب المواد كما يريد المستخدم): موضع المادة بعد أن يحرّكها بالسحب.
+    // null = لم يرتّبها أحد بعد فتبقى بالترتيب الأبجدي الافتراضي. غير null = موضعها بين
+    // كل المواد (0 هو الأول). منفصل عن [order] عمداً: ذاك يخص تثبيت الهامة وتواريخ الإضافة.
+    val manualOrder: Long? = null
 )
 
 val Material.level: Int get() = if (veryImportant) 2 else if (important) 1 else 0
@@ -114,8 +138,8 @@ fun Double.formatQuantity(): String =
  */
 fun Material.quantityLabel(): String = when {
     unit.isBlank() -> quantity.formatQuantity()
-    quantity == 1.0 -> unit
-    else -> "${quantity.formatQuantity()} $unit"
+    quantity == 1.0 -> displayUnit(unit)
+    else -> "${quantity.formatQuantity()} ${displayUnit(unit)}"
 }
 
 /**

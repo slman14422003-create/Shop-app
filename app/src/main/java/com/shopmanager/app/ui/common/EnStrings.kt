@@ -1,6 +1,20 @@
 package com.shopmanager.app.ui.common
 
 internal val EN_STRINGS: List<Pair<String, String>> = listOf(
+    "اضغط مطولاً على أي مادة وحرّكها لترتّبها كما تريد" to "Long-press any item and drag it to arrange as you like",
+    "القائمة فاضية، أضف أول مادة من زر + بالأعلى" to "The list is empty, add the first item with the + button above",
+    "موجودة بالنواقص أصلاً" to "is already in shortages",
+    "إعادة الترتيب الأبجدي" to "Reset to alphabetical order",
+    "رجع الترتيب الأبجدي" to "Back to alphabetical order",
+    "تعذر حفظ الترتيب:" to "Couldn't save the order:",
+    "تعذر إعادة الترتيب:" to "Couldn't reset the order:",
+    "عادةً تنقص اليوم" to "Usually runs out today",
+    "عادةً مع نواقصك" to "Usually with your shortages",
+    "تنقص كثيراً" to "Runs out often",
+    "تأخرت عنك" to "Overdue for you",
+    "حان وقتها" to "Due now",
+    "عرض الكل" to "View all",
+    "في النواقص" to "In shortages",
     "مرتفع: أنيميشن أكثر وظلال ورموز متحركة. منخفض: إيقاف التأثيرات والاكتفاء بانتقالات بسيطة. تلقائي: يختار التطبيق وحده ما يناسب جهازك (قوي، متوسط، أو ضعيف)، وينزل بالتأثيرات تلقائياً عند توفير الطاقة أو إذا لاحظ تقطعاً في الحركة" to "High: more animations, shadows and animated icons. Low: turn off effects and keep simple transitions. Auto: the app picks what suits your device (strong, medium or weak), and scales effects down automatically when saving power or if it notices choppy motion",
     "المفتاح أعلاه مفعّل، لكن نظام أندرويد يمنع هذا التطبيق تحديداً من إظهار أي إشعار على هذا الجهاز — لن تصلك تنبيهات النواقص أو الديون الجديدة مهما حدث بالتطبيق حتى تُفعّلها من إعدادات الجهاز" to "The switch above is on, but Android specifically blocks this app from showing any notification on this device — you won't get new shortage or debt alerts, whatever happens in the app, until you enable them in device settings",
     "التحديث اختياري افتراضياً (تحديث الآن / لاحقاً). يصبح إجبارياً فقط إذا وضعت العلامة [force] في وصف الإصدار على GitHub وكان هذا الخيار مفعّلاً. عند الإيقاف يُعامَل أي تحديث كاختياري" to "Updates are optional by default (Update now / Later). An update becomes mandatory only if you put the [force] tag in the release description on GitHub and this option is on. When off, every update is treated as optional",
@@ -1016,6 +1030,7 @@ internal val EN_STRINGS: List<Pair<String, String>> = listOf(
     "متأخر" to "Overdue",
     "تذكير" to "Reminder",
     "لوقية" to "Uqiyya",
+    "وقية" to "Uqiyya",
     "اليوم" to "Today",
     "إرسال" to "Send",
     "تسديد" to "Pay off",

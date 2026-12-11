@@ -57,14 +57,14 @@ internal object EntityMatcher {
     fun buildIndex(names: List<Pair<String, String?>>, aliases: Map<String, String>): List<IndexEntry> {
         val aliasByCanon = HashMap<String, MutableList<List<String>>>()
         for ((alias, canon) in aliases) {
-            aliasByCanon.getOrPut(canon.trim()) { ArrayList() }.add(key(tokensOf(alias)))
+            aliasByCanon.getOrPut(ArabicText.normalize(canon.trim())) { ArrayList() }.add(key(tokensOf(alias)))
         }
         return names.map { (name, id) ->
             IndexEntry(
                 canonical = name,
                 id = id,
                 forms = listOf(key(tokensOf(name))),
-                aliasForms = aliasByCanon[name.trim()] ?: emptyList()
+                aliasForms = aliasByCanon[ArabicText.normalize(name.trim())] ?: emptyList()
             )
         }
     }

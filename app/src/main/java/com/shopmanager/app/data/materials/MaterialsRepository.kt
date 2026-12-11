@@ -67,7 +67,8 @@ class MaterialsRepository {
                             // chronological order they always displayed in
                             // (this used to be a name sort - see below).
                             order = doc.getLong("order") ?: (doc.getLong("timestamp") ?: 0L),
-                            itemId = doc.getString("itemId") ?: ""
+                            itemId = doc.getString("itemId") ?: "",
+                            manualOrder = doc.getLong("manualOrder")
                         )
                     }
                     // Alphabetical (Arabic) order is the single source of truth for every list.
@@ -247,7 +248,8 @@ class MaterialsRepository {
                         "name" to it.name, "quantity" to it.quantity, "unit" to it.unit,
                         "section" to it.section, "notes" to it.notes, "timestamp" to it.updatedAt,
                         "important" to it.important, "veryImportant" to it.veryImportant, "order" to it.order
-                    ) + (if (it.itemId.isBlank()) emptyMap() else mapOf("itemId" to it.itemId))
+                    ) + (if (it.itemId.isBlank()) emptyMap() else mapOf("itemId" to it.itemId)) +
+                        (it.manualOrder?.let { v -> mapOf("manualOrder" to v) } ?: emptyMap())
                 )
             }
             batch.commit().awaitQueued()
@@ -295,6 +297,33 @@ class MaterialsRepository {
             val batch = db.batch()
             chunk.forEach { (position, id) ->
                 batch.update(db.collection(materialsCollection).document(id), "order", position.toLong())
+            }
+            batch.commit().awaitQueued()
+        }
+        Unit
+    }
+
+    /**
+     * يحفظ الترتيب اليدوي: لكل معرّف موضعه الجديد. يُرسل فقط ما تغيّر (انظر
+     * [MaterialOrdering.ranksAfterMove])، دفعات من 400 كباقي الدوال.
+     */
+    suspend fun updateManualOrder(ranks: Map<String, Long>) = withTimeout(WRITE_TIMEOUT_MS) {
+        ranks.entries.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { (id, rank) ->
+                batch.update(db.collection(materialsCollection).document(id), "manualOrder", rank)
+            }
+            batch.commit().awaitQueued()
+        }
+        Unit
+    }
+
+    /** يرجّع الترتيب الأبجدي الافتراضي: يحذف الحقل من كل المواد المعطاة. */
+    suspend fun clearManualOrder(ids: List<String>) = withTimeout(WRITE_TIMEOUT_MS) {
+        ids.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach {
+                batch.update(db.collection(materialsCollection).document(it), "manualOrder", com.google.firebase.firestore.FieldValue.delete())
             }
             batch.commit().awaitQueued()
         }
@@ -484,7 +513,8 @@ class MaterialsRepository {
                     important = doc.getBoolean("important") ?: false,
                             veryImportant = doc.getBoolean("veryImportant") ?: false,
                     order = doc.getLong("order") ?: (doc.getLong("timestamp") ?: 0L),
-                    itemId = doc.getString("itemId") ?: ""
+                    itemId = doc.getString("itemId") ?: "",
+                    manualOrder = doc.getLong("manualOrder")
                 )
             }
             val prices = pricesSnap.documents.associate { (it.getString("name") ?: it.id) to (it.getDouble("price") ?: 0.0) }
@@ -514,7 +544,8 @@ class MaterialsRepository {
                 "name" to it.name, "quantity" to it.quantity, "unit" to it.unit,
                 "section" to it.section, "notes" to it.notes, "timestamp" to it.updatedAt,
                 "important" to it.important, "veryImportant" to it.veryImportant, "order" to it.order
-            ) + (if (it.itemId.isBlank()) emptyMap() else mapOf("itemId" to it.itemId))
+            ) + (if (it.itemId.isBlank()) emptyMap() else mapOf("itemId" to it.itemId)) +
+                (it.manualOrder?.let { v -> mapOf("manualOrder" to v) } ?: emptyMap())
         }
         val priceWrites = prices.map { (name, price) ->
             db.collection(pricesCollection).document(priceDocId(name)) to priceData(name, price)

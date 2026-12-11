@@ -1,5 +1,7 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.data.materials.displayUnit
+import com.shopmanager.app.data.materials.display
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarBackButton
 import com.shopmanager.app.ui.common.rememberAppTopBarScroll
@@ -491,7 +493,7 @@ private fun ItemStep(
                 Spacer(Modifier.height(16.dp))
                 QuantityStepper(
                     value = qty,
-                    unitLabel = unit.label,
+                    unitLabel = unit.display,
                     onValueChange = { qty = it.coerceAtLeast(1) }
                 )
                 Row(
@@ -656,7 +658,7 @@ androidx.compose.foundation.layout.Box(Modifier.then(tierAnimateItem())) {
                                 )
                             }
                         }
-                        PillBadge(text = "${p.quantity.toInt()} ${p.unit}".trim(), color = cs.onSurface)
+                        PillBadge(text = "${p.quantity.toInt()} ${displayUnit(p.unit)}".trim(), color = cs.onSurface)
                         if (p.important) {
                             Spacer(Modifier.width(6.dp))
                             Icon(Icons.Default.Star, contentDescription = null, tint = com.shopmanager.app.ui.common.ImportantYellow, modifier = Modifier.size(20.dp))

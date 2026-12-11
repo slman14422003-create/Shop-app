@@ -1,5 +1,7 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.data.materials.MaterialOrdering
+import com.shopmanager.app.util.UnitNames
 import com.shopmanager.app.ui.common.AppMinTouchTarget
 import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppSectionGap
@@ -51,7 +53,7 @@ import androidx.compose.material3.Icon
 internal fun buildMaterialsShareText(materials: List<Material>, prices: Map<String, Double>): String {
     val currency = AppSettingsState.currencySymbol
     val sb = StringBuilder("📦 قائمة المواد والأسعار\n\n")
-    materials.sortedBy { it.name }.forEach { m ->
+    MaterialOrdering.sorted(materials).forEach { m ->
         sb.append("• ${m.name}: ${m.quantityLabel()}")
         // سعر الصف = سعر الكيلو × الوزن (لا سعر الكيلو الخام).
         m.linePrice(prices)?.let { sb.append(" — ${Formatters.number(it)} $currency") }
@@ -62,7 +64,7 @@ internal fun buildMaterialsShareText(materials: List<Material>, prices: Map<Stri
     if (w.hasAnything) {
         val parts = buildList {
             if (w.kilos > 0.0) add("${Formatters.number(w.kilos)} كيلو")
-            if (w.okes > 0.0) add("${Formatters.number(w.okes)} لوقية")
+            if (w.okes > 0.0) add("${Formatters.number(w.okes)} ${UnitNames.DISPLAY_OKE}")
             if (w.pieces > 0.0) add("${Formatters.number(w.pieces)} بالعدد")
         }
         sb.append("\nالأوزان: ${parts.joinToString(" + ")}")
@@ -101,7 +103,7 @@ internal fun MaterialsSummaryCard(
     val weightCells = remember(weights) {
         buildList {
             if (weights.kilos > 0.0) add(weights.kilos to "كيلو")
-            if (weights.okes > 0.0) add(weights.okes to "لوقية")
+            if (weights.okes > 0.0) add(weights.okes to UnitNames.DISPLAY_OKE)
             if (weights.pieces > 0.0) add(weights.pieces to "بالعدد")
         }
     }
@@ -113,7 +115,7 @@ internal fun MaterialsSummaryCard(
         else buildList {
             if (overallPrices.total > 0.0) add("${Formatters.number(overallPrices.total)} $currency")
             if (overallWeights.kilos > 0.0) add("${Formatters.number(overallWeights.kilos)} كيلو")
-            if (overallWeights.okes > 0.0) add("${Formatters.number(overallWeights.okes)} لوقية")
+            if (overallWeights.okes > 0.0) add("${Formatters.number(overallWeights.okes)} ${UnitNames.DISPLAY_OKE}")
             if (overallWeights.pieces > 0.0) add("${Formatters.number(overallWeights.pieces)} بالعدد")
         }
     }

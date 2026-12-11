@@ -1,5 +1,6 @@
 package com.shopmanager.app.assistant.engine
 
+import com.shopmanager.app.util.UnitNames
 import java.util.EnumMap
 import kotlin.math.max
 
@@ -1290,8 +1291,8 @@ class AssistantEngine(private val fallback: NluFallback? = null) {
         val mats = c.materials.joinToString("، ") { m ->
             val q = when {
                 m.quantity == null -> ""
-                m.unit != null && m.quantity == 1.0 -> " (${m.unit})"
-                else -> " (${Calculator.format(m.quantity)}${m.unit?.let { " $it" } ?: ""}${m.pack?.let { " $it" } ?: ""})"
+                m.unit != null && m.quantity == 1.0 -> " (${UnitNames.display(m.unit)})"
+                else -> " (${Calculator.format(m.quantity)}${m.unit?.let { " ${UnitNames.display(it)}" } ?: ""}${m.pack?.let { " $it" } ?: ""})"
             }
             m.name + q + (if (m.fromHabit) " (المعتاد)" else "")
         }

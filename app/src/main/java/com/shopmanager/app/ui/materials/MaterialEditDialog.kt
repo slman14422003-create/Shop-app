@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.data.materials.display
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.animation.animateColorAsState
@@ -106,7 +107,7 @@ fun MaterialEditDialog(
             if (showQuantityStepper) {
                 QuantityStepper(
                     value = quantity,
-                    unitLabel = unit.label,
+                    unitLabel = unit.display,
                     enabled = !isSaving,
                     onValueChange = { quantity = it.coerceAtLeast(1) }
                 )
@@ -276,7 +277,7 @@ private fun StepButton(icon: ImageVector, contentDescription: String, enabled: B
  * stored value.
  */
 private val MaterialUnit.pickerLabel: String
-    get() = if (this == MaterialUnit.NONE) "بدون" else label
+    get() = if (this == MaterialUnit.NONE) "بدون" else display
 
 /**
  * منتقي الوحدة: حبّات على نمط [com.shopmanager.app.ui.common.AppChip] — المحددة

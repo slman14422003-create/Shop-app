@@ -107,6 +107,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     val voice: VoiceInput = VoiceInput.get(application)
 
+    @Volatile
     private var habits = HabitBook.fromText(store.loadHabits())
 
     private val _pinned = MutableStateFlow(store.loadPinned())
@@ -150,7 +151,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private var bound = false
     private var moodJob: Job? = null
 
-    private class UndoEntry(val id: Long, val label: String, val block: suspend () -> Unit)
+    private class UndoEntry(val id: Long, val label: String, val block: suspend () -> Unit, val cmd: Command? = null, val at: Long = 0L)
     private val undoStack = ArrayDeque<UndoEntry>()
 
     init {
@@ -237,8 +238,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private fun refreshHabitViews() {
         val now = System.currentTimeMillis()
         val current = _data.value.materials.map { it.name }.toSet()
-        _recurring.value = habits.recurring(now, current).map { a ->
-            a.copy(name = displayName(a.name))
+        _recurring.value = habits.recurring(now, current).mapNotNull { a ->
+            displayNameOrNull(a.name)?.let { a.copy(name = it) }
         }.take(3)
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         val base = listOf(
@@ -378,7 +379,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             val v = ArabicText.normalize(l.canonical.trim())
             stored.entries.firstOrNull { ArabicText.normalize(it.key.trim()) == k && ArabicText.normalize(it.value.trim()) == v }
                 ?.let { store.removeAlias(it.key) }
+            habits = habits.forgetChoice(l.alias, l.canonical)
         }
+        val habitText = habits.toText()
+        viewModelScope.launch(Dispatchers.IO) { store.saveHabits(habitText) }
         _aliases.value = store.loadAliases()
         replaceMessage(messageId) { it.copy(card = card.copy(learned = emptyList())) }
     }
@@ -499,6 +503,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             undoLast(); return
         }
         if (c.isCorrection) undoPreviousForCorrection(c)
+        val executedAt = System.currentTimeMillis()
         if (_settings.value.dryRun) {
             val card = AssistantCard.Result("تجربة بدون تنفيذ", c.understood.ifBlank { "لم يُنفَّذ شيء" } + "\nلم يتغير أي شيء في بياناتك", null, true)
             if (messageId != null) replaceMessage(messageId) { it.copy(card = card, time = System.currentTimeMillis()) } else reply(line, RobotMood.SUCCESS, card)
@@ -518,15 +523,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         var undoId: Long? = null
         outcome.undo?.let { block ->
             val id = nextId()
-            undoStack.addLast(UndoEntry(id, outcome.title + " — " + outcome.details, block))
+            undoStack.addLast(UndoEntry(id, outcome.title + " — " + outcome.details, block, if (outcome.success) c else null, executedAt))
             while (undoStack.size > MAX_UNDO) undoStack.removeFirst()
             publishUndoable()
             undoId = id
         }
         if (outcome.success) {
             logAction(outcome.title + ": " + outcome.details)
-            recordHabits(c)
-            lastExecuted = c.intent to System.currentTimeMillis()
+            recordHabits(c, executedAt)
+            lastExecuted = c.intent to executedAt
             undoId?.let { showUndoBar(outcome.title + ": " + outcome.details, it) }
         }
         val card = AssistantCard.Result(outcome.title, outcome.details, undoId, outcome.success, if (outcome.success && c.intent == Intent.ADD_SHORTAGE) c else null, learned)
@@ -540,10 +545,19 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         setLast(outcome.title)
     }
 
-    private fun recordHabits(c: Command) {
-        val now = System.currentTimeMillis()
-        val zone = java.util.TimeZone.getDefault().getOffset(now) / 3_600_000
-        habits = habits.record(c, now, zone)
+    private fun habitZone(at: Long): Int = java.util.TimeZone.getDefault().getOffset(at) / 3_600_000
+
+    private fun forgetHabits(entry: UndoEntry) {
+        val c = entry.cmd ?: return
+        habits = habits.unrecord(c, entry.at, habitZone(entry.at))
+        synchronized(recentOps) { recentOps.removeAll { it.at == entry.at } }
+        val text = habits.toText()
+        viewModelScope.launch(Dispatchers.IO) { store.saveHabits(text) }
+        refreshHabitViews()
+    }
+
+    private fun recordHabits(c: Command, now: Long) {
+        habits = habits.record(c, now, habitZone(now))
         when (c.intent) {
             Intent.ADD_SHORTAGE -> c.materials.forEach { m -> synchronized(recentOps) { recentOps.add(RecentOp(Intent.ADD_SHORTAGE.name, m.name, 0.0, now)) } }
             Intent.ADD_DEBT -> c.person?.let { p -> synchronized(recentOps) { recentOps.add(RecentOp(Intent.ADD_DEBT.name, p.name, c.amount ?: 0.0, now)) } }
@@ -581,6 +595,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 entry.block()
                 undoStack.remove(entry)
+                forgetHabits(entry)
                 publishUndoable()
                 _undoBar.value = null
                 lastExecuted = null
@@ -806,7 +821,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _thinking.value = true
         viewModelScope.launch {
             try {
-                if (entry != null) { entry.block(); undoStack.remove(entry); publishUndoable(); _undoBar.value = null }
+                if (entry != null) { entry.block(); undoStack.remove(entry); forgetHabits(entry); publishUndoable(); _undoBar.value = null }
                 execute(c, messageId, msg.text)
             } catch (e: Exception) {
                 reply("تعذر تعديل النتيجة: ${e.message ?: "تحقق من الاتصال"}", RobotMood.CONFUSED)
@@ -870,6 +885,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 entry.block()
                 undoStack.remove(entry)
+                forgetHabits(entry)
                 publishUndoable()
                 // أُغلق زر التراجع في البطاقة القديمة
                 _messages.value = _messages.value.map { m ->
@@ -1036,7 +1052,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun materialQty(m: com.shopmanager.app.assistant.engine.MaterialRef): String {
         val q = m.quantity ?: return ""
-        return listOfNotNull(fmt(q).takeIf { !(q == 1.0 && m.unit != null) }, m.unit, m.pack).joinToString(" ")
+        return listOfNotNull(fmt(q).takeIf { !(q == 1.0 && m.unit != null) }, m.unit?.let { com.shopmanager.app.util.UnitNames.display(it) }, m.pack).joinToString(" ")
     }
 
     private fun currentBalance(c: Command): Double? =

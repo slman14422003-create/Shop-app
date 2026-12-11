@@ -1,6 +1,14 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.data.materials.display
 import com.shopmanager.app.ui.common.AppTopBar
+import com.shopmanager.app.ui.common.TopBarAction
+import com.shopmanager.app.ui.common.arabicSortKey
+import com.shopmanager.app.data.materials.SmartSuggestion
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.Check
+import kotlinx.coroutines.launch
 import com.shopmanager.app.ui.common.AppTopBarBackButton
 import com.shopmanager.app.ui.common.rememberAppTopBarScroll
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -84,6 +92,9 @@ import com.shopmanager.app.ui.common.rememberSmartSearch
 import com.shopmanager.app.ui.common.rememberSmartSearchSplit
 import com.shopmanager.app.ui.common.sortedArabicBy
 
+/** مفاتيح (الأبجدية المطبَّعة) أسماء المواد الموجودة الآن في النواقص؛ لتعليمها في القائمة. */
+private val LocalOnListKeys = staticCompositionLocalOf<Set<String>> { emptySet() }
+
 private class ItemMenu(val item: MaterialCatalogItem, val hint: String?, val shape: Shape, val anchor: Rect)
 
 private class GroupMenu(val name: String, val count: Int, val expanded: Boolean, val anchor: Rect)
@@ -109,6 +120,12 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
     var showDebugLog by remember { mutableStateOf(false) }
     val snackbarHost = remember { SnackbarHostState() }
     val suggested by viewModel.suggestions.collectAsStateWithLifecycle()
+    val smart by viewModel.smartSuggestions.collectAsStateWithLifecycle()
+    val shortageState by viewModel.uiState.collectAsStateWithLifecycle()
+    val onListKeys = remember(shortageState.materials) {
+        shortageState.materials.mapTo(HashSet()) { arabicSortKey(it.name) }
+    }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(message) {
         message?.let { snackbarHost.showSnackbar(it); viewModel.clearMessage() }
@@ -134,11 +151,18 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
         out
     }
 
-    val onPick: (MaterialCatalogItem) -> Unit = { pickedItem = it }
+    val onPick: (MaterialCatalogItem) -> Unit = { item ->
+        if (arabicSortKey(item.name) in onListKeys) {
+            scope.launch { snackbarHost.showSnackbar("\"${item.name}\" موجودة بالنواقص أصلاً") }
+        } else {
+            pickedItem = item
+        }
+    }
     val onItemLong: (MaterialCatalogItem, String?, Shape, Rect) -> Unit = { item, hint, shape, anchor ->
         itemMenu = ItemMenu(item, hint, shape, anchor)
     }
 
+    CompositionLocalProvider(LocalOnListKeys provides onListKeys) {
     Box(Modifier.fillMaxSize()) {
     val topBarScroll = rememberAppTopBarScroll()
     Scaffold(
@@ -149,35 +173,17 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
             AppTopBar(
                 title = "اختر مادة",
                 scroll = topBarScroll,
-                navigation = { AppTopBarBackButton(onBack) }
+                navigation = { AppTopBarBackButton(onBack) },
+                // «مادة جديدة» صارت زراً بالأعلى بنفس شكل أزرار بقية الشاشات بدل الزر العائم الذي كان يغطي القائمة.
+                actions = listOf(
+                    TopBarAction(
+                        icon = Icons.Default.Add,
+                        label = "مادة جديدة",
+                        onClick = { showAddDialog = true },
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                )
             )
-        },
-        floatingActionButton = {
-            Surface(
-                onClick = { showAddDialog = true },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.onSurface,
-                contentColor = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp,
-                modifier = Modifier.height(56.dp)
-            ) {
-                Row(
-                    Modifier.padding(start = 8.dp, end = 22.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(22.dp))
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Text("مادة جديدة", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                }
-            }
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -190,22 +196,35 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
             if (filtered.isEmpty()) {
                 AppEmptyState(
                     icon = Icons.Default.Inventory2,
-                    text = if (catalog.isEmpty()) "القائمة فاضية، أضف أول مادة من الزر بالأسفل" else "لا توجد نتائج"
+                    text = if (catalog.isEmpty()) "القائمة فاضية، أضف أول مادة من زر + بالأعلى" else "لا توجد نتائج"
                 )
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = AppScreenPadding, end = AppScreenPadding, top = 2.dp, bottom = 104.dp),
+                    contentPadding = PaddingValues(start = AppScreenPadding, end = AppScreenPadding, top = 2.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(AppGroupGap)
                 ) {
                     if (showSuggested) {
-                        item(key = "suggestedCard") {
-                            SuggestedCard(
-                                count = suggested.size,
-                                onClick = { suggestedOpen = true },
-                                onLongClick = { showDebugLog = true },
-                                modifier = Modifier.padding(bottom = 4.dp)
-                            )
+                        if (smart.isNotEmpty()) {
+                            item(key = "smartStrip") {
+                                SmartStrip(
+                                    picks = smart,
+                                    totalSuggested = suggested.size,
+                                    onPick = onPick,
+                                    onShowAll = { suggestedOpen = true },
+                                    onLongClick = { showDebugLog = true },
+                                    modifier = Modifier.padding(bottom = 4.dp)
+                                )
+                            }
+                        } else {
+                            item(key = "suggestedCard") {
+                                SuggestedCard(
+                                    count = suggested.size,
+                                    onClick = { suggestedOpen = true },
+                                    onLongClick = { showDebugLog = true },
+                                    modifier = Modifier.padding(bottom = 4.dp)
+                                )
+                            }
                         }
                     }
                     if (searching) {
@@ -344,6 +363,7 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
                 }
             )
         }
+    }
     }
     }
 
@@ -647,6 +667,98 @@ private fun MemberRow(
     }
 }
 
+/**
+ * «مقترحة لك» مباشرة فوق القائمة: بطاقات أفقية، كل واحدة باسم المادة وتحتها سبب الاقتراح
+ * (تنقص عادةً اليوم / حان وقتها / عادةً مع نواقصك / تنقص كثيراً / تأخرت عنك). الضغط يفتح
+ * إدخال الكمية بالمعتاد، و«عرض الكل» يفتح القائمة الكاملة للمقترحات.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SmartStrip(
+    picks: List<SmartSuggestion>,
+    totalSuggested: Int,
+    onPick: (MaterialCatalogItem) -> Unit,
+    onShowAll: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .combinedClickable(onClick = { if (totalSuggested > 0) onShowAll() }, onLongClick = onLongClick)
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).background(accent.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text("مقترحة لك", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            if (totalSuggested > 0) {
+                Text("عرض الكل ($totalSuggested)", style = MaterialTheme.typography.labelLarge, color = accent)
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(picks, key = { it.item.id }) { p ->
+                SmartChip(p, accent) { onPick(p.item) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartChip(pick: SmartSuggestion, accent: Color, onClick: () -> Unit) {
+    val color = remember(pick.item.name) { avatarColorFor(pick.item.name) }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.widthIn(min = 120.dp, max = 190.dp)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppIconCircle(color = color, size = 32.dp) {
+                Icon(Icons.Default.Spa, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(
+                    pick.item.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    pick.reason.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SuggestedCard(count: Int, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -715,7 +827,7 @@ private fun learnedHint(viewModel: MaterialsViewModel, name: String): String? {
     val parts = ArrayList<String>(3)
     parts.add(if (insight.added == 1) "أضفتها مرة" else "أضفتها ${insight.added} مرات")
     insight.daysSinceLast?.let { parts.add(if (it == 0) "اليوم" else "منذ $it يوم") }
-    val unit = insight.unit.label
+    val unit = insight.unit.display
     parts.add(if (unit.isBlank()) "${insight.qty}" else "${insight.qty} $unit")
     return parts.joinToString(" • ")
 }
@@ -731,10 +843,12 @@ private fun CatalogRow(
 ) {
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val haptics = LocalHapticFeedback.current
+    val onList = arabicSortKey(item.name) in LocalOnListKeys.current
     CatalogRowCard(
         item = item,
         hint = hint,
         shape = shape,
+        onList = onList,
         surfaceModifier = Modifier.onGloballyPositioned { coords = it },
         rowModifier = Modifier.combinedClickable(
             onClick = onClick,
@@ -755,7 +869,8 @@ private fun CatalogRowCard(
     hint: String?,
     shape: Shape,
     surfaceModifier: Modifier,
-    rowModifier: Modifier
+    rowModifier: Modifier,
+    onList: Boolean = false
 ) {
     val color = remember(item.name) { avatarColorFor(item.name) }
     Surface(
@@ -778,9 +893,16 @@ private fun CatalogRowCard(
                 Text(
                     item.name,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    color = if (onList) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                 )
-                if (hint != null) {
+                if (onList) {
+                    Text(
+                        "في النواقص",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else if (hint != null) {
                     Text(
                         hint,
                         style = MaterialTheme.typography.labelMedium,
@@ -797,9 +919,9 @@ private fun CatalogRowCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Default.Add,
+                    if (onList) Icons.Default.Check else Icons.Default.Add,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (onList) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -849,21 +971,22 @@ private fun GroupHeaderCard(
     val ungrouped = name.isEmpty()
     val accent = remember(name) { if (ungrouped) Color(0xFF8A8A8A) else avatarColorFor(name) }
     val rotation by animateFloatAsState(targetValue = if (expanded) 0f else 90f, label = "groupChevron")
+    // نفس شكل عنوان المجموعة في قائمة النواقص (بلا بطاقة ثقيلة) مع سهم الطيّ.
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = Color.Transparent,
         modifier = surfaceModifier.fillMaxWidth()
     ) {
         Row(
             rowModifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .heightIn(min = 44.dp)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 Modifier
-                    .size(32.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(accent.copy(alpha = 0.22f)),
                 contentAlignment = Alignment.Center
@@ -872,7 +995,7 @@ private fun GroupHeaderCard(
                     if (ungrouped) Icons.Default.Inventory2 else Icons.Default.Folder,
                     contentDescription = null,
                     tint = accent,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -1084,7 +1207,7 @@ private fun QuantityEntryDialog(
             if (showStepper) {
                 QuantityStepper(
                     value = quantity,
-                    unitLabel = unit.label,
+                    unitLabel = unit.display,
                     enabled = !isSaving,
                     onValueChange = { quantity = it.coerceAtLeast(1) }
                 )

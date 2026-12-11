@@ -88,6 +88,11 @@ import androidx.compose.ui.semantics.Role
 import kotlinx.coroutines.delay
 import com.shopmanager.app.data.performance.MotionSpecs
 import com.shopmanager.app.data.performance.listItemEntrance
+import com.shopmanager.app.data.materials.MaterialOrdering
+import com.shopmanager.app.ui.common.AppFootnote
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 
 /**
  * Large-title header matching [com.shopmanager.app.ui.dashboard.DashboardScreen]'s
@@ -155,7 +160,11 @@ internal fun MaterialsList(
     onDelete: (Material) -> Unit,
     onToggleImportant: (Material) -> Unit,
     groupOf: (String) -> String,
-    onAddNew: () -> Unit = {}
+    onAddNew: () -> Unit = {},
+    // FEATURE ADDED (ترتيب المواد كما يريد المستخدم): الضغط المطول على أي مادة ثم تحريكها.
+    hasManualOrder: Boolean = false,
+    onReorder: (List<String>) -> Unit = {},
+    onResetOrder: () -> Unit = {}
 ) {
     if (materials.isEmpty()) {
         EmptyState(
@@ -183,7 +192,8 @@ internal fun MaterialsList(
 
     var listTab by rememberSaveable { mutableStateOf(0) }
     val sortedMaterials = remember(materials, searching) {
-        if (searching) materials else materials.sortedArabicBy { it.name }.sortedByDescending { it.level }
+        // الترتيب الافتراضي أبجدي كما كان؛ وإذا رتّب المستخدم يدوياً تُعرض بترتيبه (والهامة فوق).
+        if (searching) materials else MaterialOrdering.sorted(materials).sortedByDescending { it.level }
     }
     val flaggedItems = remember(sortedMaterials) { sortedMaterials.filter { it.level > 0 } }
     val regularItems = remember(sortedMaterials) { sortedMaterials.filter { it.level == 0 } }
@@ -229,6 +239,30 @@ internal fun MaterialsList(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.shopmanager.app.data.performance.ScrollJankWatch(listState)
     com.shopmanager.app.ui.common.RegisterScrollToTop(2, listState)
+
+    // ---- سحب وإفلات لترتيب الصفوف (معطّل أثناء البحث) ----
+    val canReorder = !searching
+    val reorder = remember(listState) { RowReorderState(listState) }
+    val levelById = remember(materials) { materials.associate { it.id to it.level } }
+    SideEffect {
+        reorder.levelOf = { id -> levelById[id] ?: 0 }
+        reorder.onCommit = onReorder
+    }
+    // وصلت بيانات محفوظة جديدة: الترتيب المؤقت لم يعد لازماً.
+    LaunchedEffect(materials) { reorder.clearOverride() }
+    val density = LocalDensity.current
+    val edgePx = with(density) { 88.dp.toPx() }
+    val stepPx = with(density) { 18.dp.toPx() }
+    // تمرير تلقائي عندما يقرّب المستخدم الصف المسحوب من أعلى أو أسفل القائمة.
+    LaunchedEffect(reorder.draggedKey) {
+        if (reorder.draggedKey == null) return@LaunchedEffect
+        while (reorder.draggedKey != null) {
+            val d = reorder.autoScrollDelta(edgePx, stepPx)
+            if (d != 0f) reorder.onScrolled(reorder.scrollList(d))
+            withFrameNanos { }
+        }
+    }
+    val haptics = LocalHapticFeedback.current
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -291,25 +325,64 @@ internal fun MaterialsList(
                     )
                 }
             }
+            val shown = if (reorder.overrideSection == group && reorder.overrideOrder.isNotEmpty()) {
+                orderedByIds(list, reorder.overrideOrder)
+            } else list
             itemsIndexed(
-                list,
+                shown,
                 key = { _, m -> m.id },
                 contentType = { _, _ -> "materialRow" }
             ) { rowIndex, m ->
+                val isDragging = reorder.draggedKey == m.id
+                val currentGroup by rememberUpdatedState(group)
+                val currentIds by rememberUpdatedState(shown.map { it.id })
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .then(tierAnimateItem())
+                        .then(
+                            if (canReorder) Modifier.pointerInput(m.id) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        reorder.start(m.id, currentGroup, currentIds)
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        reorder.dragBy(amount.y)
+                                    },
+                                    onDragEnd = { reorder.end() },
+                                    onDragCancel = { reorder.cancel() }
+                                )
+                            } else Modifier
+                        )
+                        .then(
+                            if (isDragging) Modifier.zIndex(1f).graphicsLayer { translationY = reorder.dragOffset }
+                            else tierAnimateItem()
+                        )
                         .listItemEntrance(rowIndex)
                 ) {
                     SwipeableMaterialRow(
                         material = m,
-                        shape = groupedRowShape(rowIndex, list.lastIndex),
+                        shape = groupedRowShape(rowIndex, shown.lastIndex),
                         onEdit = { onEdit(m) },
                         onDelete = { onDelete(m) },
                         onToggleImportant = { onToggleImportant(m) },
-                        linePrice = linePrices?.get(m.id)
+                        linePrice = linePrices?.get(m.id),
+                        isDragging = isDragging
                     )
+                }
+            }
+        }
+        if (canReorder && materials.size > 1) {
+            item(key = "reorderFooter", contentType = "reorderFooter") {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = AppSpaceSm),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    AppFootnote("اضغط مطولاً على أي مادة وحرّكها لترتّبها كما تريد")
+                    if (hasManualOrder) {
+                        TextButton(onClick = onResetOrder) { Text("إعادة الترتيب الأبجدي") }
+                    }
                 }
             }
         }
@@ -526,6 +599,7 @@ internal fun SwipeableMaterialRow(
     onDelete: () -> Unit,
     onToggleImportant: () -> Unit,
     linePrice: Double? = null,
+    isDragging: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val danger = LocalSemanticColors.current.danger
@@ -547,6 +621,7 @@ internal fun SwipeableMaterialRow(
         state = state,
         modifier = modifier.clip(shape),
         enableDismissFromStartToEnd = false,
+        gesturesEnabled = !isDragging,
         backgroundContent = {
             if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
                 Box(
@@ -567,6 +642,7 @@ internal fun SwipeableMaterialRow(
             onEdit = onEdit,
             onDelete = onDelete,
             onToggleImportant = onToggleImportant,
+            isDragging = isDragging,
             linePrice = linePrice
         )
     }

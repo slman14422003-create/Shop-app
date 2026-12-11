@@ -1,5 +1,9 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.data.materials.SmartSuggestion
+import com.shopmanager.app.data.materials.SmartSuggestions
+import com.shopmanager.app.data.materials.SuggestionReason
+import com.shopmanager.app.data.materials.MaterialOrdering
 import com.shopmanager.app.data.history.WriteErrorLog
 import com.shopmanager.app.data.materials.level
 import com.shopmanager.app.data.materials.PriceRecord
@@ -180,7 +184,8 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 val sec = section.value
                 val now = st.materials.associate { it.id to it.name }
                 if (prevSection == sec && prev.isNotEmpty()) {
-                    val gone = prev.filterKeys { it !in now }.values.filter { n -> n !in now.values }
+                    val nowNames = now.values.toHashSet()
+                    val gone = prev.filterKeys { it !in now }.values.filter { n -> n !in nowNames }
                     if (gone.isNotEmpty()) finderStore.recordResolved(gone) { learnVersion.update { it + 1 } }
                 }
                 prevSection = sec
@@ -209,6 +214,26 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         catalog, learnVersion, uiState.map { st -> st.materials.map { it.name } }.distinctUntilChanged(), dayTick
     ) { items, _, pending, _ ->
         finderStore.suggested(items, 12, pending, frequentOnly = true)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * شريط «مقترحة لك» في شاشة اختيار المادة: كل مادة معها سبب اقتراحها (تنقص عادةً اليوم، حان
+     * وقتها، عادةً مع نواقصك الحالية، تنقص كثيراً، تأخرت عنك) بدل قائمة بلا تفسير.
+     */
+    val smartSuggestions: StateFlow<List<SmartSuggestion>> = combine(
+        catalog, learnVersion, uiState.map { st -> st.materials.map { it.name } }.distinctUntilChanged(), dayTick
+    ) { items, _, pending, _ ->
+        SmartSuggestions.build(
+            items,
+            mapOf(
+                SuggestionReason.WEEKDAY to finderStore.weekdayNames(pending, items, 4),
+                SuggestionReason.DUE to finderStore.dueNames(pending, items, 4),
+                SuggestionReason.PARTNER to finderStore.partnerNames(pending, items, 4),
+                SuggestionReason.FREQUENT to finderStore.frequentNames(pending, items, 4),
+                SuggestionReason.STALE to finderStore.staleNames(pending, items, 3)
+            )
+        )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -571,19 +596,36 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * FEATURE ADDED ("ترتيب المواد بالضغط المطول"): called once a drag
-     * finishes with the full list in its new order; persists a fresh
-     * sequential `order` per id in one batch (see
-     * MaterialsRepository.updateMaterialsOrder).
+     * FEATURE ADDED ("ترتيب المواد بالضغط المطول وتحريكها كيف ما بدي"): تُستدعى عند انتهاء
+     * السحب بمعرّفات القائمة المعروضة (تبويب أو مجموعة) بترتيبها الجديد. تحفظ الموضع الجديد
+     * للمواد التي تغيّر موضعها فقط (انظر [MaterialOrdering.ranksAfterMove]).
      */
-    fun reorderMaterials(orderedIds: List<String>) {
+    fun reorderMaterials(newSubsetOrder: List<String>) {
         viewModelScope.launch {
             try {
-                repo.updateMaterialsOrder(orderedIds)
+                val ranks = MaterialOrdering.ranksAfterMove(uiState.value.materials, newSubsetOrder)
+                if (ranks.isEmpty()) return@launch
+                repo.updateManualOrder(ranks)
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
                 WriteErrorLog.record("المواد", "تعذر حفظ الترتيب", e)
                 _message.value = "تعذر حفظ الترتيب: ${e.message ?: "تحقق من الاتصال"}"
+            }
+        }
+    }
+
+    /** «إعادة الترتيب الأبجدي»: يمسح الترتيب اليدوي من كل المواد فيعود الترتيب الافتراضي. */
+    fun resetManualOrder() {
+        viewModelScope.launch {
+            try {
+                val ids = uiState.value.materials.filter { it.manualOrder != null }.map { it.id }
+                if (ids.isEmpty()) return@launch
+                repo.clearManualOrder(ids)
+                _message.value = "رجع الترتيب الأبجدي"
+                InstantBackupWorker.requestNow(getApplication())
+            } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر إعادة الترتيب", e)
+                _message.value = "تعذر إعادة الترتيب: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
     }

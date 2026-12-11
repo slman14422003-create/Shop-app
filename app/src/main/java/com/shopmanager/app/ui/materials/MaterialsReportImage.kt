@@ -1,5 +1,7 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.data.materials.MaterialOrdering
+import com.shopmanager.app.util.UnitNames
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -52,7 +54,7 @@ object MaterialsReportImage {
     )
 
     private fun prepare(materials: List<Material>, prices: Map<String, Double>, groupOf: (String) -> String): Prepared {
-        val sorted = materials.sortedWith(compareByDescending<Material> { it.level }.thenBy { arabicSortKey(it.name) })
+        val sorted = MaterialOrdering.sorted(materials).sortedByDescending { it.level }
         val byGroup = sorted.groupBy { groupOf(it.name).trim() }
         val items = ArrayList<Item>()
         val hasFolders = byGroup.keys.any { it.isNotEmpty() }
@@ -163,7 +165,7 @@ object MaterialsReportImage {
             val dim = text(Color.argb(180, 255, 255, 255), 28f, false, Paint.Align.RIGHT)
             val parts = buildList {
                 if (weights.kilos > 0.0) add("${Formatters.number(weights.kilos)} كيلو")
-                if (weights.okes > 0.0) add("${Formatters.number(weights.okes)} لوقية")
+                if (weights.okes > 0.0) add("${Formatters.number(weights.okes)} ${UnitNames.DISPLAY_OKE}")
                 if (weights.pieces > 0.0) add("${Formatters.number(weights.pieces)} بالعدد")
             }
             canvas.drawText("الأوزان المطلوبة", right - 36f, y + 56f, dim)
@@ -257,7 +259,7 @@ object MaterialsReportImage {
         }
         val parts = buildList {
             if (weights.kilos > 0.0) add("${Formatters.number(weights.kilos)} كيلو")
-            if (weights.okes > 0.0) add("${Formatters.number(weights.okes)} لوقية")
+            if (weights.okes > 0.0) add("${Formatters.number(weights.okes)} ${UnitNames.DISPLAY_OKE}")
             if (weights.pieces > 0.0) add("${Formatters.number(weights.pieces)} بالعدد")
         }
         if (parts.isNotEmpty()) rows.add(ReportRow(primary = "الأوزان المطلوبة", secondary = parts.joinToString("  •  ")))

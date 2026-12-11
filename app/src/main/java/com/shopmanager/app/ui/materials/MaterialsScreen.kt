@@ -153,6 +153,7 @@ fun MaterialsScreen(
     val searchSplit = rememberSmartSearchSplit(state.materials, search) { it.name }
     val filtered = searchSplit.all
     val suggestionIds = remember(searchSplit) { searchSplit.suggestions.mapTo(HashSet()) { it.id } }
+    val hasManualOrder = remember(state.materials) { com.shopmanager.app.data.materials.MaterialOrdering.hasManual(state.materials) }
 
     BackHandler(enabled = tab == 1 && !searchActive) { tab = 0 }
 
@@ -303,7 +304,10 @@ fun MaterialsScreen(
                             viewModel.setLevel(it, next)
                         },
                         groupOf = groupOf,
-                        onAddNew = onAddNew
+                        onAddNew = onAddNew,
+                        hasManualOrder = hasManualOrder,
+                        onReorder = viewModel::reorderMaterials,
+                        onResetOrder = viewModel::resetManualOrder
                     ) }
                 }
             } else {

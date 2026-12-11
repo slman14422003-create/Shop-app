@@ -257,6 +257,7 @@ object BackupManager {
         put("id", id); put("name", name); put("quantity", quantity)
         put("unit", unit); put("section", section); put("notes", notes); put("updatedAt", updatedAt)
         put("important", important); put("order", order)
+        manualOrder?.let { put("manualOrder", it) }
     }
 
     private fun MaterialCatalogItem.toJson() = JSONObject().apply { put("id", id); put("name", name); put("group", group) }
@@ -290,7 +291,8 @@ object BackupManager {
         unit = optString("unit"), section = optString("section", "main"),
         notes = optString("notes"), updatedAt = optLong("updatedAt", 0L),
         important = optBoolean("important", false),
-        order = optLong("order", optLong("updatedAt", 0L))
+        order = optLong("order", optLong("updatedAt", 0L)),
+        manualOrder = if (has("manualOrder")) optLong("manualOrder") else null
     )
 
     private fun JSONObject.toCatalogItem() = MaterialCatalogItem(id = optString("id"), name = optString("name"), group = optString("group"))
