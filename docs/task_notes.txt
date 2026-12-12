@@ -1,0 +1,38 @@
+مهمة: تحسين سيمو (جودة الرد + البحث + ذكاء محلي أوفلاين)
+التخطيط تم أولاً ثم التنفيذ دفعة واحدة.
+
+ملفات جديدة:
+data/search/SearchTuning.kt - أوزان الدمج قابلة للضبط
+data/search/HybridSearch.kt - دمج SemanticIndex مع SearchEngine + LRU لآخر 50 سؤال + Grounding/SourceRef
+data/search/NameSuggester.kt - هل تقصد (3 أسماء)
+data/search/TextEmbedder.kt - واجهة التضمين القابلة للاستبدال (لا نموذج الآن)
+data/ai/SemoReplyPolicy.kt - تنبيه الطبيب الثابت من الكود + اختصار الرد
+data/ai/local/* - الذكاء المحلي: النماذج، المخزن، التنزيل، المحرك LiteRT-LM، المدير، المتحقق، إعادة الصياغة، اختبار المقارنة (30 سؤالاً)
+ui/screens/settings/LocalAiSettingsSection.kt - قسم الإعدادات
+app/src/test/... - اختبارات JVM (60 سؤالاً + المتحقق + التنبيه)
+
+ملفات معدلة:
+HerbAssistant.kt (dialectNormalize, intentFields, requiresDoctorNotice, verifyReply, recordFeedback, mergeLearnedExamples)
+OnlineAssistant.kt (سجل المحادثة، answerGrounded)
+SemoAssistantScreen.kt (المسار الجديد، المصادر، اشرح أكثر، هل تقصد، البث)
+SemoLearningRepository.kt + firestore.rules (3 أجهزة مختلفة voters)
+SettingsScreen.kt, HerbalNavGraph.kt, HerbalApp.kt (onTrimMemory), build.gradle.kts (litertlm-android:0.18.0 + إعدادات اختبار), proguard-rules.pro
+
+مطلوب بعد الدمج: نشر firestore.rules، ومعايرة minAccuracy في الاختبار بعد أول تشغيل.
+
+----------------------------------------
+مهمة: إعادة تصميم بطاقات المواد (شاشة "المواد والأسعار") — حذف سريع مع تراجع
+التخطيط تم أولاً ثم التنفيذ دفعة واحدة.
+
+الواجهة:
+ui/materials/MaterialsListSection.kt - إزالة زر التعديل (الضغط على البطاقة يفتح التعديل)، استبدال كبسولة الأزرار بزر حذف دائري 36dp (أحمر شفاف + سلة + هامش ثابت 10dp، متوسّط عمودياً مع السعر والوحدة)، SwipeableMaterialRow (حذف بالسحب عكس اتجاه القراءة EndToStart فيتبع RTL/LTR)، زر "مسح الكل" بنفس لغة الأحمر الشفاف
+ui/materials/MaterialsScreen.kt - إزالة حوار تأكيد حذف المادة، حذف فوري + Snackbar "تراجع" (~5 ثوانٍ)، دمج الحذوفات المتتالية في تراجع واحد، "مسح الكل" يبقى بتأكيد ثم يدعم التراجع
+ui/common/UndoSnackbar.kt - TimedUndoVisuals + UNDO_WINDOW_MS + معامل holdMs
+ui/common/StatusPill.kt - الكبسولة تقرأ holdMs (بقية الرسائل بدون تغيير)
+ui/common/EnStrings.kt - نصوص إنجليزية للرسائل الجديدة
+
+البيانات:
+data/materials/MaterialsRepository.kt - restoreMaterials: يعيد المادة بنفس المعرّف والترتيب والأهمية والملاحظات والوقت
+ui/materials/MaterialsViewModel.kt - deleteMaterials(items) + restoreMaterials(items) في viewModelScope؛ حُذف deleteMaterial(id) وdeleteAllMaterials() وآلية _undo القديمة (كانت تُعيد المادة كمادة جديدة بمعرّف وترتيب مختلفين)
+
+لم يُبنَ المشروع ولم تُشغَّل الاختبارات هنا (لا gradle/SDK): يلزم بناء عبر GitHub Actions ثم تجربة: حذف بالضغط، سحب، تراجع، حذفان متتاليان، مسح الكل.
