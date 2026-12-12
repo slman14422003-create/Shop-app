@@ -172,7 +172,7 @@ fun DebtsScreen(
     val showShareConfirm = remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(DebtFilter.ALL) }
     var sort by rememberSaveable { mutableStateOf(DebtSort.NEWEST) }
-    var overdueExpanded by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val groupExpanded = remember { mutableStateMapOf<String, Boolean>() }
     var openId by remember { mutableStateOf<String?>(null) }
     val haptics = LocalHapticFeedback.current
     val snackbarHost = remember { SnackbarHostState() }
@@ -207,10 +207,13 @@ fun DebtsScreen(
     val bottomSafetyMargin = 56.dp + 24.dp
     val listBottomClearance = LocalFloatingBottomNavHeight.current + bottomSafetyMargin
 
-    LaunchedEffect(message) {
-        message?.let {
+    // collect (وليس LaunchedEffect(message)): وصول رسالة ثانية أثناء نافذة "تراجع" لا يُلغيها،
+    // بل تنتظر دورها فيبقى زر التراجع يعمل طوال مدّته.
+    LaunchedEffect(viewModel) {
+        viewModel.message.collect { msg ->
+            if (msg == null) return@collect
             val hasUndo = viewModel.undo.value != null
-            val undone = snackbarHost.showWithOptionalUndo(it, hasUndo)
+            val undone = snackbarHost.showWithOptionalUndo(msg, hasUndo)
             if (undone) viewModel.performUndo() else viewModel.clearUndo()
             viewModel.clearMessage()
         }
@@ -250,9 +253,9 @@ fun DebtsScreen(
                     onQueryChange = { search.value = it },
                     placeholder = "بحث عن عميل..."
                 ),
-                actions = listOf(
-                    TopBarAction(Icons.Default.History, "سجل الديون", onOpenActivityLog),
-                    TopBarAction(Icons.Default.Share, "مشاركة", { showShareConfirm.value = true })
+                menu = listOf(
+                    com.shopmanager.app.ui.common.TopBarMenuItem("سجل الديون", onOpenActivityLog, Icons.Default.History),
+                    com.shopmanager.app.ui.common.TopBarMenuItem("مشاركة الكشف", { showShareConfirm.value = true }, Icons.Default.Share)
                 )
             )
         },
@@ -283,8 +286,10 @@ fun DebtsScreen(
                 state.persons.associate { it.id to maxOf(latestDebt[it.id] ?: 0L, it.createdAt) }
             }
             val statuses = statusesState.value ?: emptyMap()
-            val groupsState = com.shopmanager.app.ui.common.rememberComputed(searched, statusesState.value, filter, sort, lastActivityState.value) {
-                buildDebtGroups(searched, statusesState.value ?: emptyMap(), filter, sort, lastActivityState.value ?: emptyMap())
+            val groupsComputed = remember(searched, statusesState.value, filter, sort, lastActivityState.value) {
+                val st = statusesState.value
+                val la = lastActivityState.value
+                if (st == null || la == null) null else buildDebtGroups(searched, st, filter, sort, la)
             }
             val chipCounts = remember(state.persons, statuses) {
                 val m = HashMap<DebtFilter, Int>()
@@ -301,8 +306,17 @@ fun DebtsScreen(
                 }
                 m
             }
-            val groupsReady = statusesState.value != null && lastActivityState.value != null && groupsState.value != null
-            val groups = groupsState.value ?: emptyList()
+            val groupsReady = statusesState.value != null && lastActivityState.value != null && groupsComputed != null
+            val groups = groupsComputed ?: emptyList()
+            // الملخص يتبع الفلتر/البحث الحاليين حتى يظهر أثر الفلتر فوراً.
+            val narrowed = filter != DebtFilter.ALL || search.value.isNotBlank()
+            val shownPersons = if (narrowed) groups.sumOf { it.persons.size } else state.totalPersons
+            val shownDebts = if (narrowed) {
+                val ids = HashSet<String>()
+                groups.forEach { g -> g.persons.forEach { ids.add(it.id) } }
+                state.debts.count { it.personId in ids }
+            } else state.totalDebts
+            val shownAmount = if (narrowed) groups.sumOf { it.subtotal } else state.totalAmount
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             com.shopmanager.app.data.performance.ScrollJankWatch(listState)
             com.shopmanager.app.ui.common.RegisterScrollToTop(1, listState)
@@ -370,7 +384,7 @@ fun DebtsScreen(
                 }
             ) {
             if (groups.isEmpty()) {
-                Box(Modifier.padding(horizontal = AppScreenPadding)) { StatsRow(state.totalPersons, state.totalDebts, state.totalAmount) }
+                Box(Modifier.padding(horizontal = AppScreenPadding)) { StatsRow(shownPersons, shownDebts, shownAmount) }
                 EmptyState(
                     icon = if (search.value.isBlank()) Icons.Default.People else Icons.Default.PersonSearch,
                     text = when {
@@ -391,16 +405,16 @@ fun DebtsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    item(key = "stats") { StatsRow(state.totalPersons, state.totalDebts, state.totalAmount) }
+                    item(key = "stats") { StatsRow(shownPersons, shownDebts, shownAmount) }
                     groups.forEach { group ->
-                        val collapsible = group.bucket == DebtBucket.OVERDUE && filter == DebtFilter.ALL
-                        val expanded = !collapsible || (overdueExpanded ?: (group.persons.size <= 3))
+                        val collapsible = filter == DebtFilter.ALL
+                        val expanded = !collapsible || (groupExpanded[group.bucket.name] ?: (group.bucket != DebtBucket.OVERDUE))
                         stickyHeader(key = "header_${group.bucket.name}", contentType = "header") {
                             GroupHeader(
                                 group = group,
                                 collapsible = collapsible,
                                 expanded = expanded,
-                                onToggle = { overdueExpanded = !expanded }
+                                onToggle = { groupExpanded[group.bucket.name] = !expanded }
                             )
                         }
                         itemsIndexed(if (expanded) group.persons else emptyList(), key = { _, person -> person.id }, contentType = { _, _ -> "person" }) { index, person ->
@@ -673,7 +687,21 @@ private fun DebtFilterChip(option: DebtFilter, count: Int, selected: Boolean, on
                 color = if (selected) appOnAccent() else cs.onSurface,
                 maxLines = 1
             )
-            if (showCount) {
+            if (showCount && option == DebtFilter.OVERDUE && !selected) {
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(DebtColorOverdue)
+                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        Formatters.number(count.toDouble()),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            } else if (showCount) {
                 Text(
                     Formatters.number(count.toDouble()),
                     style = MaterialTheme.typography.labelSmall,
@@ -958,9 +986,9 @@ private fun buildDebtsShareText(persons: List<Person>, totalAmount: Double): Str
 
 enum class DebtFilter(val label: String) {
     ALL("الكل"),
-    OVERDUE("متأخر"),
     TODAY("اليوم"),
     THIS_WEEK("هالأسبوع"),
+    OVERDUE("متأخر"),
     PAID("مسدّد")
 }
 

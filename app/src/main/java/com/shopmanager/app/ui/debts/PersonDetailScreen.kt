@@ -173,10 +173,13 @@ fun PersonDetailScreen(
     var isSavingName by remember { mutableStateOf(false) }
     val nf = remember { NumberFormat.getNumberInstance(Locale("ar")) }
 
-    LaunchedEffect(message) {
-        message?.let {
+    // collect (وليس LaunchedEffect(message)): وصول رسالة ثانية أثناء نافذة "تراجع" لا يُلغيها،
+    // بل تنتظر دورها فيبقى زر التراجع يعمل طوال مدّته.
+    LaunchedEffect(viewModel) {
+        viewModel.message.collect { msg ->
+            if (msg == null) return@collect
             val hasUndo = viewModel.undo.value != null
-            val undone = snackbarHost.showWithOptionalUndo(it, hasUndo)
+            val undone = snackbarHost.showWithOptionalUndo(msg, hasUndo)
             if (undone) viewModel.performUndo() else viewModel.clearUndo()
             viewModel.clearMessage()
         }

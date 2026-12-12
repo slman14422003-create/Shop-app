@@ -66,6 +66,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.SnackbarData
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
+import kotlin.math.roundToInt
 import com.shopmanager.app.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +119,15 @@ object Flash {
 
     internal var current by mutableStateOf<FlashMessage?>(null)
         private set
+
+    /** جلسة كبسولة ضُغط فيها "تراجع": رسالة النتيجة التالية تتحوّل داخل نفس الكبسولة. */
+    internal var restoredSession = -1L
+
+    private class Queued(
+        val kind: FlashKind, val text: String, val actionLabel: String?,
+        val onAction: (() -> Unit)?, val onDismiss: (() -> Unit)?, val holdMs: Long?
+    )
+    private var queued: Queued? = null
 
     fun ok(ctx: Context, text: String) = show(FlashKind.OK, text)
     fun err(ctx: Context, text: String) = show(FlashKind.ERR, text)
@@ -168,8 +189,15 @@ object Flash {
         holdMs: Long? = null
     ) {
         val old = current
-        // BUSY ظاهرة ثم ok/err → تتحوّل نفس الكبسولة (نفس session).
-        val transform = old != null && old.kind == FlashKind.BUSY && kind != FlashKind.BUSY && !mini
+        // نافذة "تراجع" ما زالت مفتوحة: لا نستبدلها برسالة عادية (كانت تُلغي التراجع قبل أوانه)؛
+        // الرسالة العادية تنتظر دورها بعد انتهاء النافذة، والمصغّرة (حفظ تلقائي) تُهمل.
+        if (old != null && old.actionLabel != null && actionLabel == null && old.session != restoredSession) {
+            if (!mini) queued = Queued(kind, text, null, onAction, onDismiss, holdMs)
+            return
+        }
+        // BUSY ظاهرة ثم ok/err، أو "تراجع" ضُغط ثم نتيجته → تتحوّل نفس الكبسولة (نفس session).
+        val transform = old != null && !mini && kind != FlashKind.BUSY &&
+            (old.kind == FlashKind.BUSY || (old.session == restoredSession && actionLabel == null))
         counter++
         val msg = FlashMessage(counter, if (transform) old!!.session else counter, kind, text, mini, actionLabel, onAction, onDismiss, holdMs)
         if (!transform) old?.onDismiss?.invoke()
@@ -181,6 +209,11 @@ object Flash {
         if (id != null && c.id != id) return
         current = null
         c.onDismiss?.invoke()
+        val q = queued
+        if (q != null) {
+            queued = null
+            post(q.kind, q.text, false, q.actionLabel, q.onAction, q.onDismiss, q.holdMs)
+        }
     }
 }
 
@@ -201,29 +234,48 @@ fun FlashHost(modifier: Modifier = Modifier) {
 private fun PillSession(msg: FlashMessage, reduce: Boolean) {
     val view = LocalView.current
     val semantic = LocalSemanticColors.current
-    val primary = MaterialTheme.colorScheme.primary
+    val cs = MaterialTheme.colorScheme
+    val primary = cs.primary
+    val accent = appAccent()
     fun tintOf(k: FlashKind) = when (k) { FlashKind.OK -> semantic.success; FlashKind.ERR -> semantic.danger; else -> primary }
 
     var shownKind by remember { mutableStateOf(msg.kind) }
     var shownText by remember { mutableStateOf(msg.text) }
     var iconKey by remember { mutableStateOf(0) }
-    val appear = remember { Animatable(if (reduce) 1f else 0f) }   // 0..1 (يتجاوز 1 بالـ overshoot)
+    var undoDone by remember { mutableStateOf(false) }
+    val appear = remember { Animatable(if (reduce) 1f else 0f) }   // 0 = نقطة .. 1 = كبسولة كاملة
     val exit = remember { Animatable(0f) }
     val pop = remember { Animatable(1f) }
     val textAlpha = remember { Animatable(1f) }
     val textShift = remember { Animatable(0f) }
+    val ring = remember { Animatable(1f) }
+    val flash = remember { Animatable(if (reduce) 0f else 1f) }
     var first by remember { mutableStateOf(true) }
+    val latestMsg by rememberUpdatedState(msg)
+
+    LaunchedEffect(Unit) {
+        if (!reduce) { delay(280); flash.animateTo(0f, tween(900)) }
+    }
 
     LaunchedEffect(msg.id) {
         suspend fun hold() {
             val ms = msg.holdMs ?: when {
                 msg.mini -> 1300L
                 msg.kind == FlashKind.BUSY -> 40_000L
-                msg.actionLabel != null -> 3500L
+                msg.actionLabel != null -> UNDO_WINDOW_MS
                 msg.kind == FlashKind.ERR -> 4000L
                 else -> 2500L
             }
-            delay(ms)
+            if (msg.actionLabel != null && !reduce) {
+                coroutineScope {
+                    launch {
+                        ring.snapTo(1f)
+                        ring.animateTo(0f, tween(ms.toInt(), easing = LinearEasing))
+                    }
+                    delay(ms)
+                }
+            } else delay(ms)
+            if (undoDone) return   // بعد "تراجع" تتولّى الخروج عملية منفصلة
             if (reduce) { Flash.finish(msg.id); return }
             exit.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.normalMs))
             Flash.finish(msg.id)
@@ -257,16 +309,68 @@ private fun PillSession(msg: FlashMessage, reduce: Boolean) {
         }
     }
 
+    // بعد الضغط على "تراجع": تبقى الكبسولة لحظة تؤكد الاسترجاع ثم تنكمش عائدة لنقطة.
+    LaunchedEffect(undoDone) {
+        if (!undoDone) return@LaunchedEffect
+        delay(1400)
+        if (latestMsg.id == msg.id) {
+            if (!reduce) exit.animateTo(1f, tween(com.shopmanager.app.data.performance.MotionSpecs.normalMs))
+            Flash.finish(msg.id)
+        }
+    }
+
+    val isUndo = msg.actionLabel != null && !undoDone
     val tint = tintOf(shownKind)
-    val surface = MaterialTheme.colorScheme.surface
-    val bg = tint.copy(alpha = 0.11f).compositeOver(surface)
+    val surface = cs.surface
+    val bg = if (isUndo) cs.surfaceContainerHigh else tint.copy(alpha = 0.11f).compositeOver(surface)
+    val borderBase = if (isUndo) accent.copy(alpha = 0.35f) else tint.copy(alpha = 0.33f)
+    val borderColor = lerp(borderBase, accent, flash.value * 0.9f)
     val shape = RoundedCornerShape(26.dp)
     val a = appear.value
     val ex = exit.value
     val dyDp = (22f * (1f - a)) - 18f * ex
-    val sc = (0.82f + 0.18f * a).let { if (ex > 0f) it + (0.9f - it) * ex else it } * pop.value
-    val alphaAll = (a.coerceIn(0f, 1f)) * (1f - ex)
+    val sc = (0.9f + 0.1f * a.coerceIn(0f, 1f)).let { if (ex > 0f) it + (0.92f - it) * ex else it } * pop.value
+    val alphaAll = (a * 4f).coerceIn(0f, 1f) * (1f - ex * ex)
+    val widthProgress = { (appear.value.coerceIn(0f, 1f)) * (1f - exit.value) }
+    val contentAlpha = ((a.coerceIn(0f, 1f) * (1f - ex)) - 0.35f).coerceAtLeast(0f) / 0.65f
     val iconSize = if (msg.mini) 18.dp else 24.dp
+
+    val onUndoClick: () -> Unit = {
+        if (!undoDone) {
+            undoDone = true
+            Flash.restoredSession = msg.session
+            haptic(view, FlashKind.OK, false)
+            shownKind = FlashKind.OK
+            shownText = "تم التراجع"
+            iconKey++
+            msg.onAction?.invoke()
+        }
+    }
+
+    val iconContent: @Composable () -> Unit = {
+        if (isUndo && msg.text.contains("حذف") && shownKind == FlashKind.OK) {
+            TrashToCheck(tint = tint, danger = semantic.danger, size = iconSize, animate = !reduce)
+        } else {
+            StatusIcon(shownKind, tint, iconSize, animate = !reduce, startDelayMs = if (iconKey == 0) 110 else 0, restartKey = iconKey, shake = !msg.mini)
+        }
+    }
+    val labelContent: @Composable () -> Unit = {
+        Text(
+            shownText,
+            modifier = Modifier
+                .widthIn(max = 230.dp)
+                .graphicsLayer { translationY = textShift.value * 10f * density }
+                .alpha(textAlpha.value),
+            style = TextStyle(
+                fontSize = if (msg.mini) 13.sp else 14.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = cs.onSurface,
+                textDirection = TextDirection.Content
+            ),
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 
     Box(
         Modifier
@@ -278,35 +382,91 @@ private fun PillSession(msg: FlashMessage, reduce: Boolean) {
             }
             .shadow(10.dp, shape)
             .background(bg, shape)
-            .border(BorderStroke(1.dp, tint.copy(alpha = 0.33f)), shape)
+            .border(BorderStroke(1.dp, borderColor), shape)
+            .clip(shape)
+            .morphWidth(widthProgress, 48.dp)
             .widthIn(min = if (msg.mini) 0.dp else 170.dp)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { Flash.finish(msg.id) }
-            .semantics { liveRegion = LiveRegionMode.Polite; contentDescription = shownText }
-            .padding(horizontal = 16.dp, vertical = if (msg.mini) 8.dp else 12.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StatusIcon(shownKind, tint, iconSize, animate = !reduce, startDelayMs = if (iconKey == 0) 110 else 0, restartKey = iconKey, shake = !msg.mini)
-            Spacer(Modifier.width(if (msg.mini) 8.dp else 10.dp))
-            Text(
-                shownText,
-                modifier = Modifier
-                    .graphicsLayer { translationY = textShift.value * 10f * density }
-                    .alpha(textAlpha.value),
-                style = TextStyle(
-                    fontSize = if (msg.mini) 13.sp else 14.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textDirection = TextDirection.Content
-                ),
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
+            .then(
+                if (msg.actionLabel == null) {
+                    Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { Flash.finish(msg.id) }
+                } else Modifier
             )
-            msg.actionLabel?.let { label ->
-                TextButton(onClick = { msg.onAction?.invoke(); Flash.finish(msg.id) }) {
-                    Text(label, color = tint, fontWeight = FontWeight.Bold)
-                }
+            .semantics { liveRegion = LiveRegionMode.Polite; contentDescription = shownText }
+            .padding(
+                start = if (isUndo) 6.dp else 16.dp,
+                end = 16.dp,
+                top = if (msg.mini) 8.dp else if (isUndo) 6.dp else 12.dp,
+                bottom = if (msg.mini) 8.dp else if (isUndo) 6.dp else 12.dp
+            )
+    ) {
+        Row(
+            Modifier.graphicsLayer { alpha = contentAlpha },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isUndo) {
+                UndoRingButton(progress = { ring.value }, accent = accent, track = cs.onSurface.copy(alpha = 0.14f), onClick = onUndoClick)
+                Spacer(Modifier.width(10.dp))
+                labelContent()
+                Spacer(Modifier.width(10.dp))
+                iconContent()
+            } else {
+                iconContent()
+                Spacer(Modifier.width(if (msg.mini) 8.dp else 10.dp))
+                labelContent()
             }
         }
+    }
+}
+
+/** عرض الكبسولة يتمدّد من نقطة صغيرة إلى عرضها الكامل (ويعود لنقطة عند الخروج). */
+private fun Modifier.morphWidth(progress: () -> Float, dot: Dp): Modifier = layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    val d = minOf(dot.roundToPx(), p.width)
+    val w = (d + (p.width - d) * progress().coerceIn(0f, 1f)).roundToInt()
+    layout(w, p.height) { p.place((w - p.width) / 2, 0) }
+}
+
+/** زر "تراجع" دائري حوله حلقة عدّ تنازلي تفرغ خلال نافذة التراجع. */
+@Composable
+private fun UndoRingButton(progress: () -> Float, accent: Color, track: Color, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(onClickLabel = "تراجع", role = Role.Button, onClick = onClick)
+            .drawBehind {
+                val sw = 2.5.dp.toPx()
+                val arcSize = Size(size.width - sw, size.height - sw)
+                drawArc(track, startAngle = -90f, sweepAngle = 360f, useCenter = false, topLeft = Offset(sw / 2f, sw / 2f), size = arcSize, style = Stroke(width = sw))
+                drawArc(accent, startAngle = -90f, sweepAngle = 360f * progress().coerceIn(0f, 1f), useCenter = false, topLeft = Offset(sw / 2f, sw / 2f), size = arcSize, style = Stroke(width = sw, cap = StrokeCap.Round))
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier.size(30.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "تراجع", tint = accent, modifier = Modifier.size(17.dp))
+        }
+    }
+}
+
+/** سلة تهتز ثم تتحول إلى علامة صح (تأكيد الحذف). */
+@Composable
+private fun TrashToCheck(tint: Color, danger: Color, size: Dp, animate: Boolean) {
+    val rot = remember { Animatable(0f) }
+    var done by remember { mutableStateOf(!animate) }
+    LaunchedEffect(Unit) {
+        if (!animate) return@LaunchedEffect
+        delay(220)
+        for (target in listOf(-16f, 14f, -9f, 5f, 0f)) rot.animateTo(target, tween(70))
+        delay(120)
+        done = true
+    }
+    if (!done) {
+        Icon(Icons.Default.Delete, contentDescription = null, tint = danger, modifier = Modifier.size(size).graphicsLayer { rotationZ = rot.value })
+    } else {
+        StatusIcon(FlashKind.OK, tint, size, animate = true)
     }
 }
 
