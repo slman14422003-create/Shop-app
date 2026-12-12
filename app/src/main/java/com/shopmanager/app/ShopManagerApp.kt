@@ -462,7 +462,7 @@ internal fun ShopManagerApp(
         // CLAUDE.AI-STYLE MOTION: shares [MotionSpecs.claudeEasing] — the
         // same no-overshoot curve every other transition in the app now
         // uses — instead of a separately-tuned iOS curve.
-        // الدفع أبطأ قليلاً من الرجوع (340 / 280ms) فيبدو الرجوع أخف وأكثر استجابة.
+        // الدفع أبطأ من الرجوع (440 / 300ms) فيبدو الرجوع أخف وأكثر استجابة.
         val pushMs = MotionSpecs.navPushMillis()
         val popMs = MotionSpecs.navPopMillis()
         // true أثناء انتقال شاشات: يُسقط ظلال البطاقات مؤقتاً (انظر LiquidGlass) ويُقرأ في مرحلة الرسم فقط.
@@ -483,6 +483,8 @@ internal fun ShopManagerApp(
         val popSlideSpec: FiniteAnimationSpec<IntOffset> = tween(popMs, easing = MotionSpecs.navEasing)
         val navFadeSpec: FiniteAnimationSpec<Float> = tween(pushMs, easing = MotionSpecs.navEasing)
         val popFadeSpec: FiniteAnimationSpec<Float> = tween(popMs, easing = MotionSpecs.navEasing)
+        // LOW: انزلاق قصير (24dp) مع التلاشي بدل تلاشٍ لحظي بلا حركة.
+        val lowSlidePx = with(LocalDensity.current) { MotionSpecs.lowSlideDp.dp.roundToPx() }
         // REPLACED THE OLD ALPHA-DIM ("الانميشن غير جميل / بدي ياه متكامل
         // وبلا تقطيع"): the covered screen used to dim via fadeOut/fadeIn
         // down to 72% alpha while it translated. Animating the *alpha* of a
@@ -498,19 +500,22 @@ internal fun ShopManagerApp(
         // slide+scale language as everything else (see MotionSpecs'
         // popInSpring/quickSpring), which is what makes it read as one
         // integrated motion system instead of a one-off for this screen.
-        val pushScaleSpec: FiniteAnimationSpec<Float> = tween(pushMs, easing = MotionSpecs.claudeEasing)
+        val pushScaleSpec: FiniteAnimationSpec<Float> = tween(pushMs, easing = MotionSpecs.navEasing)
+        val popScaleSpec: FiniteAnimationSpec<Float> = tween(popMs, easing = MotionSpecs.navEasing)
         val reduceNav = MotionSpecs.reduceMotion()
         val backEnter: () -> EnterTransition = {
             when {
                 reduceNav -> EnterTransition.None
                 isLowTier -> EnterTransition.None
-                else -> slideInHorizontally(popSlideSpec) { fullWidth -> -dirSign * fullWidth * 3 / 10 }
+                // عكس الدخول: الشاشة التي كانت مغطّاة تعود من 94% إلى 100% وينزلق ثلث عرضها.
+                else -> slideInHorizontally(popSlideSpec) { fullWidth -> -dirSign * fullWidth * 3 / 10 } +
+                    scaleIn(popScaleSpec, initialScale = 0.94f)
             }
         }
         val backExit: () -> ExitTransition = {
             when {
                 reduceNav -> ExitTransition.None
-                isLowTier -> fadeOut(popFadeSpec)
+                isLowTier -> fadeOut(popFadeSpec) + slideOutHorizontally(popSlideSpec) { fullWidth -> dirSign * lowSlidePx }
                 else -> slideOutHorizontally(popSlideSpec) { fullWidth -> dirSign * fullWidth }
             }
         }
@@ -552,7 +557,7 @@ internal fun ShopManagerApp(
             enterTransition = {
                 when {
                     reduceNav -> EnterTransition.None
-                    isLowTier -> fadeIn(navFadeSpec)
+                    isLowTier -> fadeIn(navFadeSpec) + slideInHorizontally(pushSlideSpec) { dirSign * lowSlidePx }
                     else -> slideInHorizontally(pushSlideSpec) { fullWidth -> dirSign * fullWidth }
                 }
             },

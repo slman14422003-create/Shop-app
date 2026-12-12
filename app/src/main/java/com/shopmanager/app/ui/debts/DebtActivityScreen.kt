@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.debts
 
+import com.shopmanager.app.ui.common.navStagger
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarBackButton
 import com.shopmanager.app.ui.common.TopBarAction
@@ -111,7 +112,7 @@ fun DebtActivityScreen(onBack: () -> Unit) {
             )
         }
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Box(Modifier.padding(padding).fillMaxSize().navStagger(1)) {
             when {
                 state == null && loadFailed -> AppEmptyState(
                     icon = Icons.Default.Close,

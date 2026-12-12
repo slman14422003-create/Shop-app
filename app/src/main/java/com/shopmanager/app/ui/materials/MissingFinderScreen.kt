@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.ui.common.navStagger
 import com.shopmanager.app.data.materials.displayUnit
 import com.shopmanager.app.data.materials.display
 import com.shopmanager.app.ui.common.AppTopBar
@@ -158,7 +159,7 @@ fun MissingFinderScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
             )
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().navStagger(1).padding(padding)) {
             if (ready && hasSuggestions && answers.isEmpty() && index == 0 && !finishedEarly) {
                 ModeRow(
                     onlySuggested = onlySuggested,

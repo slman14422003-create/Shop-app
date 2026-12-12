@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.admin
 
+import com.shopmanager.app.ui.common.navStagger
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarBackButton
 import com.shopmanager.app.ui.common.rememberAppTopBarScroll
@@ -270,6 +271,7 @@ fun AdminPanelScreen(
         Column(
             Modifier
                 .fillMaxSize()
+                .navStagger(1)
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(start = AppScreenPadding, end = AppScreenPadding, top = 6.dp, bottom = 24.dp),

@@ -656,7 +656,7 @@ object MotionSpecs {
     /** "Pop in" لكل ما يظهر فوق المحتوى (حوارات، أزرار عائمة، لافتات). */
     @Composable
     fun popInSpring(): FiniteAnimationSpec<Float> =
-        tween<Float>(if (isHigh()) alignMs(normalMs) else fastMs, easing = claudeEasing)
+        tween<Float>(if (isHigh()) alignMs(overlayMs) else microMs, easing = navEasing)
 
     @Composable
     fun <T> contentTween(): FiniteAnimationSpec<T> = tween(
@@ -669,18 +669,18 @@ object MotionSpecs {
     //  - LOW: تلاشٍ بسيط قصير فقط (بلا انزلاق ولا scale).
 
     @Composable
-    fun navMillis(): Int = if (isHigh()) alignMs(emphasizedMs) else fastMs
+    fun navMillis(): Int = if (isHigh()) alignMs(screenPushMs) else lowNavPushMs
 
     /** دفع شاشة جديدة: أبطأ قليلاً ليُقرأ الدخول. */
     @Composable
-    fun navPushMillis(): Int = if (isHigh()) alignMs(emphasizedMs) else fastMs
+    fun navPushMillis(): Int = if (isHigh()) alignMs(screenPushMs) else lowNavPushMs
 
     /** الرجوع: أسرع من الدفع (~18%) فيبدو أخف وأكثر استجابة. */
     @Composable
-    fun navPopMillis(): Int = if (isHigh()) alignMs(normalMs) else fastMs
+    fun navPopMillis(): Int = if (isHigh()) alignMs(screenPopMs) else lowNavPopMs
 
     /** أقصى تعتيم على الشاشة المغطّاة أثناء الدفع (يُرسم بـ drawBehind بلا alpha على الشجرة). */
-    const val navScrimAlpha = 0.10f
+    const val navScrimAlpha = 0.30f
 
     @Composable
     fun pagerMillis(): Int = if (isHigh()) alignMs(emphasizedMs) else fastMs
@@ -701,31 +701,31 @@ object MotionSpecs {
     fun popEnterLarge(): EnterTransition = fadeIn(popInSpring()) + scaleIn(popInSpring(), initialScale = 0.88f)
 
     @Composable
-    fun popExitLarge(): ExitTransition = fadeOut(popInSpring()) + scaleOut(popInSpring(), targetScale = 0.9f)
+    fun popExitLarge(): ExitTransition = fadeOut(popInSpring()) + scaleOut(popInSpring(), targetScale = 0.88f)
 
     /** لوحات تنزلق من جانب (مواد مقترحة/أعضاء المجموعة). dir: ‎+1 LTR / ‎-1 RTL. LOW: تلاشٍ فقط. */
     @Composable
     fun panelEnter(dir: Int): EnterTransition {
         val ms = navPushMillis()
-        return if (!isHigh()) fadeIn(tween(ms, easing = claudeEasing))
-        else androidx.compose.animation.slideInHorizontally(tween(ms, easing = claudeEasing)) { dir * it } +
-            fadeIn(tween(ms / 2, easing = claudeEasing))
+        return if (!isHigh()) fadeIn(tween(ms, easing = navEasing))
+        else androidx.compose.animation.slideInHorizontally(tween(ms, easing = navEasing)) { dir * it } +
+            fadeIn(tween(ms / 2, easing = navEasing))
     }
 
     @Composable
     fun panelExit(dir: Int): ExitTransition {
         val ms = navPopMillis()
-        return if (!isHigh()) fadeOut(tween(ms, easing = claudeEasing))
-        else androidx.compose.animation.slideOutHorizontally(tween(ms, easing = claudeEasing)) { dir * it } +
-            fadeOut(tween(ms, easing = claudeEasing))
+        return if (!isHigh()) fadeOut(tween(ms, easing = navEasing))
+        else androidx.compose.animation.slideOutHorizontally(tween(ms, easing = navEasing)) { dir * it } +
+            fadeOut(tween(ms, easing = navEasing))
     }
 
     /** ظهور/اختفاء طبقات كاملة فوق التطبيق (شاشات تعريف، قفل). */
     @Composable
-    fun overlayEnter(): EnterTransition = fadeIn(tween(if (isHigh()) alignMs(emphasizedMs) else fastMs, easing = claudeEasing))
+    fun overlayEnter(): EnterTransition = fadeIn(tween(navPushMillis(), easing = navEasing))
 
     @Composable
-    fun overlayExit(): ExitTransition = fadeOut(tween(if (isHigh()) alignMs(normalMs) else fastMs, easing = claudeEasing))
+    fun overlayExit(): ExitTransition = fadeOut(tween(navPopMillis(), easing = navEasing))
 
     /** عدسة الشريط السفلي: تتبع الإصبع وتستقر بلا ارتداد. */
     @Composable
@@ -784,6 +784,25 @@ object MotionSpecs {
     const val fastMs = 120
     const val normalMs = 220
     const val emphasizedMs = 360
+
+    // نظام حركة الشاشات الموحّد (دخول/إغلاق بنفس المنحنى navEasing). قيم حرفية عمداً (انظر التعليق أعلاه).
+    /** دفع شاشة (دخول). */
+    const val screenPushMs = 440
+    /** إغلاق/رجوع: أسرع من الدخول بنحو الثلث. */
+    const val screenPopMs = 300
+    /** كل ما يظهر فوق المحتوى (حوار، لوحة، قائمة). */
+    const val overlayMs = 260
+    /** أصغر حركة مرئية. */
+    const val microMs = 160
+    /** LOW: انزلاق قصير + تلاشٍ بدل تلاشٍ لحظي. */
+    const val lowNavPushMs = 200
+    const val lowNavPopMs = 160
+    const val lowSlideDp = 24
+    /** ظهور محتوى الشاشة المدفوعة تدريجياً بعد بدء الانزلاق (انظر navStagger). */
+    const val navStaggerDelayMs = 140
+    const val navStaggerStepMs = 45
+    const val navStaggerMax = 4
+    const val navContentMs = 320
     const val breatheMs = 1100
     const val burstMs = 950
     const val cardStaggerMs = 30L

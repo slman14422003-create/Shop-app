@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.notes
 
+import com.shopmanager.app.ui.common.navStagger
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarIconButton
 import com.shopmanager.app.ui.common.rememberAppTopBarScroll
@@ -184,7 +185,7 @@ fun NotesScreen(
             )
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().navStagger(1).padding(padding)) {
             // BUG FIXED ("الملاحظات ما لها نفس انسجام باقي التطبيق"): every
             // other tab with a live count (Dashboard's totals, Debts'
             // StatsRow below) opens with the same bordered flat-card "quick

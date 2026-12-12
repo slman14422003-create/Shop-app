@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.debts
 
+import com.shopmanager.app.ui.common.navStagger
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarAvatar
 import com.shopmanager.app.ui.common.AppTopBarBackButton
@@ -310,7 +311,7 @@ fun PersonDetailScreen(
         }
     ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
+            Modifier.fillMaxSize().navStagger(1).padding(padding),
             contentPadding = PaddingValues(start = AppScreenPadding, end = AppScreenPadding, top = AppSpace6, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(AppGroupGap)
         ) {
