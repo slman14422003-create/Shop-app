@@ -787,7 +787,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private companion object {
-        const val FRAME_RATE_HOLD_MS = 900L
+        const val FRAME_RATE_HOLD_MS = 1200L
     }
 
 }

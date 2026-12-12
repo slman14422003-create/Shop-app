@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,8 @@ fun Modifier.navStagger(index: Int): Modifier {
     }
     val risePx = with(LocalDensity.current) { 14.dp.toPx() }
     return this.graphicsLayer {
+        // ModulateAlpha: بلا طبقة خارج الشاشة (offscreen) لكامل الشاشة أثناء الانزلاق = أخف بكثير على القوائم.
+        compositingStrategy = CompositingStrategy.ModulateAlpha
         val p = progress.value
         alpha = p
         translationY = (1f - p) * risePx

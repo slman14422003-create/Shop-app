@@ -340,7 +340,8 @@ object DevicePerformance {
  */
 object RefreshRatePolicy {
     private const val HIGH_TARGET_HZ = 90f
-    private const val LOW_TARGET_HZ = 40f
+    // 60Hz بدل 40Hz: الحركة بمعدل 40Hz كانت تُرى كتقطيع على كل انتقال (خصوصاً مع الانزلاق في LOW).
+    private const val LOW_TARGET_HZ = 60f
     private const val HIGH_MIN_HZ = 85f
 
     fun apply(window: Window, display: Display?, tier: PerformanceTier, active: Boolean) {
@@ -386,8 +387,9 @@ object RefreshRatePolicy {
             when {
                 modes.isEmpty() -> 0f
                 tier == PerformanceTier.LOW -> nearest(modes, LOW_TARGET_HZ)
-                active -> highTarget(modes)
-                else -> 0f
+                // ثابت دائماً: تبديل المعدل عند كل لمسة/سكون كان يُحدث تبديل وضع عرض على لوحات غير LTPO
+                // فيتقطع أول إطارات الانتقال بالضبط. المعدل العالي ثابت، والنظام يخفضه وحده عند السكون.
+                else -> highTarget(modes)
             }
         }
         val attrs = window.attributes
