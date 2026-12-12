@@ -9,7 +9,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
@@ -57,6 +58,9 @@ internal fun androidx.navigation.NavController.safeNavigate(route: String) {
     if (state != null && state != androidx.lifecycle.Lifecycle.State.RESUMED) return
     lastNavRoute = route
     lastNavAt = now
+    if (route.startsWith("personDetail/")) {
+        com.shopmanager.app.ui.common.SharedPersonSelection.id = route.removePrefix("personDetail/")
+    }
     navigate(route)
 }
 
@@ -105,12 +109,12 @@ internal fun NavCoverScrim(entry: NavBackStackEntry, navController: NavControlle
         animationSpec = tween(if (covered) pushMs else popMs, easing = MotionSpecs.navEasing),
         label = "navCoverScrim"
     )
+    // طبقة رسم مستقلة: تغيير alpha خاصية طبقة فقط، فلا تُعاد تسجيل رسم الشاشة كلها كل إطار
+    // (drawBehind على عقدة بلا طبقة كان يُبطل رسم طبقة الشاشة بأكملها أثناء الانتقال).
     Box(
         Modifier
             .fillMaxSize()
-            .drawBehind {
-                val a = alpha.value
-                if (a > 0f) drawRect(scrim.copy(alpha = a))
-            }
+            .graphicsLayer { this.alpha = alpha.value }
+            .background(scrim)
     )
 }

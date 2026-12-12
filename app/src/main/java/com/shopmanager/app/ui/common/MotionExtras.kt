@@ -286,11 +286,21 @@ val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { nu
 
 val LocalNavAnimatedScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
+/** العميل الذي فُتحت شاشته أخيراً؛ يُضبط في [safeNavigate] قبل الانتقال (انظر personSharedBounds). */
+object SharedPersonSelection {
+    var id: String? by androidx.compose.runtime.mutableStateOf(null)
+}
+
 /** عنصر مشترك (الاسم أو الصورة) بين صف العميل وشاشة تفاصيله. LOW و reduceMotion: بلا انتقال مشترك. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.personSharedBounds(personId: String, part: String): Modifier {
     if (!LocalPerformanceTier.current.allowsRichMotion || MotionSpecs.reduceMotion()) return this
+    // العنصر المشترك فقط للعميل الذي فُتحت شاشته: كل صف في القائمة كان يحمل عنصرين مشتركين
+    // (تتبّع حدود + قياس مزدوج داخل LookaheadScope) فيثقل التمرير والتركيب. derivedStateOf يعيد
+    // تركيب الصفين المعنيين فقط عند تغيّر الاختيار، لا كل القائمة.
+    val active by remember(personId) { androidx.compose.runtime.derivedStateOf { SharedPersonSelection.id == personId } }
+    if (!active) return this
     val shared = LocalSharedTransitionScope.current ?: return this
     val visibility = LocalNavAnimatedScope.current ?: return this
     val duration = MotionSpecs.navPushMillis()

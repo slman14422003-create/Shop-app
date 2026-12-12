@@ -83,38 +83,20 @@ fun Modifier.liquidGlassSurface(
     val isLowTier = LocalPerformanceTier.current == PerformanceTier.LOW
     return this
         .let {
-            if (elevation > 0.dp && isHighTier) {
-                // أثناء انتقال الشاشات يُسقَط الظل ويُرسم حدّ رفيع بدله: الظل يُقرأ كسولاً داخل
-                // graphicsLayer (بلا إعادة تركيب) فلا تُعاد معالجة penumbra كل بطاقة في كل إطار حركة.
-                val navActive = LocalNavMotionActive.current
-                val rim = MaterialTheme.colorScheme.outlineVariant
-                val shadowAmbient = Color.Black.copy(alpha = 0.25f)
-                val shadowSpot = Color.Black.copy(alpha = 0.35f)
+            // الظل الحقيقي لسطح كبير عائم فقط (elevation >= 6dp) وبقيمة ثابتة. بطاقات القوائم (2dp افتراضياً)
+            // كانت تُرسم بظل حقيقي يُبدَّل أثناء كل انتقال (shadowElevation + drawBehind يقرآن حالة الانتقال):
+            // فتُعاد معالجة كل بطاقة عند بدء الانتقال وعند نهايته (تقطّع + قفزة بصرية)، وظل penumbra لكل
+            // بطاقة في كل إطار تمرير. الآن تُفصَل البطاقة بحدّ رفيع ثابت (انظر أسفل) بلا أي حالة متغيرة.
+            if (elevation >= 6.dp && isHighTier) {
                 val shapeRef = shape
                 val elevationRef = elevation
-                it
-                    .graphicsLayer {
-                        shadowElevation = if (navActive.value) 0f else elevationRef.toPx()
-                        this.shape = shapeRef
-                        clip = false
-                        ambientShadowColor = shadowAmbient
-                        spotShadowColor = shadowSpot
-                    }
-                    .drawBehind {
-                        if (navActive.value) {
-                            val rimOutline = shapeRef.createOutline(size, layoutDirection, this)
-                            val rimPath = when (rimOutline) {
-                                is Outline.Rectangle -> Path().apply { addRect(rimOutline.rect) }
-                                is Outline.Rounded -> Path().apply { addRoundRect(rimOutline.roundRect) }
-                                is Outline.Generic -> rimOutline.path
-                            }
-                            drawPath(
-                                path = rimPath,
-                                color = rim.copy(alpha = 0.55f),
-                                style = Stroke(1.dp.toPx())
-                            )
-                        }
-                    }
+                it.graphicsLayer {
+                    shadowElevation = elevationRef.toPx()
+                    this.shape = shapeRef
+                    clip = false
+                    ambientShadowColor = Color.Black.copy(alpha = 0.25f)
+                    spotShadowColor = Color.Black.copy(alpha = 0.35f)
+                }
             } else it
         }
         .let {
@@ -125,6 +107,12 @@ fun Modifier.liquidGlassSurface(
         .let {
             if (rimColor == null) it
             else it.border(1.dp, rimColor.copy(alpha = 0.12f), shape)
+        }
+        .let {
+            // حدّ رفيع ثابت بدل ظل البطاقات الصغيرة (القوي فقط، كما كان الظل): لا حالة تتغير أثناء الحركة.
+            if (elevation > 0.dp && elevation < 6.dp && isHighTier) {
+                it.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+            } else it
         }
 }
 
