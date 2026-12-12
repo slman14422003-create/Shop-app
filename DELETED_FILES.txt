@@ -1,4 +1,0 @@
-app/src/main/java/com/shopmanager/app/data/materials/PriceHistoryStore.kt
-app/src/main/java/com/shopmanager/app/ui/materials/ChangedPricesImage.kt
-app/src/main/java/com/shopmanager/app/ui/materials/ChangedPricesScreen.kt
-app/src/main/java/com/shopmanager/app/ui/materials/PriceHistoryUi.kt
