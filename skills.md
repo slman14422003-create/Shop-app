@@ -62,6 +62,8 @@
   - LocalPriceHistory.observeRemote records price changes made on other devices using a stored baseline
 - app/src/main/java/com/shopmanager/app/ui/materials/MaterialsScreen.kt
   - collects price snapshots into dropSettled and observeRemote
+- app/src/main/java/com/shopmanager/app/ShopManagerApp.kt
+  - pager starts on PAGE_DEBTS so debts is the start screen on every launch
 
 ## Open items
 - notifications: audit only, no confirmed fault yet; waiting for the exact symptom from the user

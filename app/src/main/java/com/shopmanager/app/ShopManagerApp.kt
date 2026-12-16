@@ -137,7 +137,7 @@ internal fun ShopManagerApp(
     // Hoisted above the NavHost (rather than inside the pager's own
     // composable) so it survives navigating away to Settings/Help and back,
     // and so the bottom bar can read/drive the current page directly.
-    val pagerState = rememberPagerState(initialPage = PAGE_DASHBOARD) { 4 }
+    val pagerState = rememberPagerState(initialPage = PAGE_DEBTS) { 4 }
     LaunchedEffect(pagerState) {
         androidx.compose.runtime.snapshotFlow { pagerState.settledPage }.collect { page ->
             when (page) {
