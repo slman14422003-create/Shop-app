@@ -98,7 +98,6 @@ import com.shopmanager.app.ui.chat.ConversationScreen
 import com.shopmanager.app.ui.chat.ConversationViewModel
 import com.shopmanager.app.ui.chat.UserPickerScreen
 import com.shopmanager.app.ui.chat.UserPickerViewModel
-import com.shopmanager.app.ui.common.AppMenuPopup
 import com.shopmanager.app.ui.common.LocalTabScrollToTop
 import com.shopmanager.app.ui.common.QuickAction
 import com.shopmanager.app.ui.common.TabScrollToTop
@@ -186,7 +185,6 @@ internal fun ShopManagerApp(
     // divider at the bottom instead of sitting in that same list). The
     // pager/openPager() machinery underneath is unchanged — the drawer
     // just drives the same `pagerState` the old pill used to.
-    var menuOpen by remember { mutableStateOf(false) }
 
     // لوحة المسؤول السرية: PIN-gate state, hoisted up here from
     // DashboardScreen now that the trigger button lives in the drawer
@@ -629,7 +627,8 @@ internal fun ShopManagerApp(
                         ) { AssistantHomeScreen(
                             assistant = assistantViewModel,
                             materialsViewModel = materialsViewModel,
-                            onOpenDrawer = { menuOpen = true },
+                            onOpenSettings = { navController.safeNavigate(ROUTE_SETTINGS) },
+                            onOpenAdmin = { requestAdminAccess() },
                             onOpenChat = { navController.safeNavigate(ROUTE_ASSISTANT) },
                             onNavigateToDebts = { openPager(PAGE_DEBTS) },
                             onNavigateToMaterials = { openPager(PAGE_MATERIALS) },
@@ -644,7 +643,7 @@ internal fun ShopManagerApp(
                             onNavigateToDebts = { openPager(PAGE_DEBTS) },
                             onNavigateToMaterials = { openPager(PAGE_MATERIALS) },
                             onOpenMissingFinder = { navController.safeNavigate(ROUTE_MISSING_FINDER) },
-                            onOpenDrawer = { menuOpen = true },
+                            onOpenAdmin = { requestAdminAccess() },
                             notesViewModel = notesViewModel,
                             onOpenPerson = { personId -> openPager(PAGE_DEBTS, animate = false); navController.safeNavigate("personDetail/$personId") },
                             onOpenMaterial = { materialName -> pendingMaterialHighlight = materialName; openPager(PAGE_MATERIALS) },
@@ -659,7 +658,7 @@ internal fun ShopManagerApp(
                             onOpenPerson = { personId -> navController.safeNavigate("personDetail/$personId") },
                             addPersonRequested = addPersonRequested,
                             onAddPersonRequestHandled = { addPersonRequested = false },
-                            onOpenDrawer = { menuOpen = true },
+                            onOpenDrawer = { openPager(PAGE_DASHBOARD) },
                             onOpenActivityLog = { navController.safeNavigate(ROUTE_DEBT_ACTIVITY) },
                             onNewDebt = { quickAddRequest = QuickAddRequest(QuickAddMode.DEBT) }
                         )
@@ -669,7 +668,7 @@ internal fun ShopManagerApp(
                             onPricesTabActiveChanged = { materialsPricesTabActive = it },
                             initialSearchQuery = pendingMaterialHighlight,
                             onInitialSearchConsumed = { pendingMaterialHighlight = null },
-                            onOpenDrawer = { menuOpen = true }
+                            onOpenDrawer = { openPager(PAGE_DASHBOARD) }
                         )
                         else -> Box(
                             Modifier
@@ -679,7 +678,7 @@ internal fun ShopManagerApp(
                         ) {
                             ChatRoot(
                                 viewModel = chatSessionViewModel,
-                                onOpenDrawer = { menuOpen = true },
+                                onOpenDrawer = { openPager(PAGE_DASHBOARD) },
                                 onOpenConversation = { uid, name ->
                                     navController.safeNavigate(chatConversationRoute(uid, name))
                                 },
@@ -891,22 +890,6 @@ internal fun ShopManagerApp(
             )
         }
     }
-    AppMenuPopup(
-        visible = menuOpen,
-        onDismiss = { menuOpen = false },
-        onOpenNotes = {
-            menuOpen = false
-            navController.safeNavigate(ROUTE_NOTES)
-        },
-        onOpenSettings = {
-            menuOpen = false
-            navController.safeNavigate(ROUTE_SETTINGS)
-        },
-        onOpenAdmin = {
-            menuOpen = false
-            requestAdminAccess()
-        }
-    )
     } // menu overlay Box
 
     quickAddRequest?.let { request ->

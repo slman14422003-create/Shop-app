@@ -39,6 +39,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Description
@@ -93,7 +96,6 @@ import com.shopmanager.app.ui.common.AppPillButton
 import com.shopmanager.app.ui.common.AppRowSurface
 import com.shopmanager.app.ui.common.AppScreenPadding
 import com.shopmanager.app.ui.common.AppTopBar
-import com.shopmanager.app.ui.common.AppTopBarMenuButton
 import com.shopmanager.app.ui.common.Formatters
 import com.shopmanager.app.ui.common.Text
 import com.shopmanager.app.ui.common.avatarColorFor
@@ -118,7 +120,8 @@ private fun autoHides(m: AssistantMessage): Boolean {
 fun AssistantHomeScreen(
     assistant: AssistantViewModel,
     materialsViewModel: MaterialsViewModel,
-    onOpenDrawer: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenAdmin: () -> Unit,
     onOpenChat: () -> Unit,
     onNavigateToDebts: () -> Unit,
     onNavigateToMaterials: () -> Unit,
@@ -209,7 +212,11 @@ fun AssistantHomeScreen(
             subtitle = greeting,
             large = true,
             scroll = topBarScroll,
-            navigation = { AppTopBarMenuButton(onOpenDrawer) }
+            actions = listOf(
+                com.shopmanager.app.ui.common.TopBarAction(Icons.Default.StickyNote2, "الملاحظات", onOpenNotes),
+                com.shopmanager.app.ui.common.TopBarAction(Icons.Default.Settings, "الإعدادات", onOpenSettings),
+                com.shopmanager.app.ui.common.TopBarAction(Icons.Default.AdminPanelSettings, "إعدادات المسؤول", onOpenAdmin)
+            )
         )
         Column(
             modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = AppScreenPadding, vertical = 8.dp),

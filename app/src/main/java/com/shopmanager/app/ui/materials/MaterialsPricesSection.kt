@@ -112,6 +112,7 @@ import androidx.compose.ui.window.PopupProperties
 private const val DRAFT_PREFS = "prices_draft"
 private const val DRAFT_KEY = "edits"
 private const val HISTORY_KEY = "history"
+private const val BASELINE_KEY = "baseline"
 
 private const val F_UNPRICED = 1
 private const val F_RECENT = 2
@@ -134,14 +135,21 @@ internal class PricesDraft(private val prefs: SharedPreferences) {
     val focused = mutableStateOf<String?>(null)
 
     init {
-        val raw = prefs.getString(DRAFT_KEY, null)
-        if (raw != null) {
-            try {
-                val o = JSONObject(raw)
-                o.keys().forEach { k -> fields[k] = mutableStateOf<String?>(o.optString(k)) }
-            } catch (_: Exception) {
+        if (prefs.contains(DRAFT_KEY)) prefs.edit().remove(DRAFT_KEY).apply()
+    }
+
+    fun dropSettled(prices: Map<String, Double>) {
+        var any = false
+        for ((k, s) in fields) {
+            if (focused.value == k) continue
+            val v = s.value ?: continue
+            val parsed = v.toPriceOrNull()
+            if (parsed == null || parsed == prices.priceOf(k)) {
+                s.value = null
+                any = true
             }
         }
+        if (any) revision.intValue++
     }
 
     fun field(name: String): MutableState<String?> =
@@ -188,7 +196,6 @@ internal class PricesDraft(private val prefs: SharedPreferences) {
     }
 
     fun persist(raw: String) {
-        prefs.edit().putString(DRAFT_KEY, raw).apply()
     }
 
     fun toggle(name: String) {
@@ -271,6 +278,33 @@ internal class LocalPriceHistory(private val prefs: SharedPreferences) {
         if (dirty) {
             all = merged
             prefs.edit().putString(HISTORY_KEY, encode(merged)).apply()
+        }
+    }
+
+    fun observeRemote(current: Map<String, Double>) {
+        if (current.isEmpty()) return
+        val raw = prefs.getString(BASELINE_KEY, null)
+        val previous = HashMap<String, Double>()
+        if (raw != null) {
+            try {
+                val o = JSONObject(raw)
+                o.keys().forEach { k -> previous[k] = o.getDouble(k) }
+            } catch (_: Exception) {
+                previous.clear()
+            }
+        }
+        if (previous.isNotEmpty()) {
+            val changed = HashMap<String, Double>()
+            current.forEach { (name, price) ->
+                val old = previous[name]
+                if (old != null && old != price) changed[name] = price
+            }
+            if (changed.isNotEmpty()) record(changed, previous)
+        }
+        if (previous != current) {
+            val o = JSONObject()
+            current.forEach { (k, v) -> o.put(k, v) }
+            prefs.edit().putString(BASELINE_KEY, o.toString()).apply()
         }
     }
 }

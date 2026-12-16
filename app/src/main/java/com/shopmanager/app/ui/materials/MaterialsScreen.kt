@@ -183,10 +183,12 @@ fun MaterialsScreen(
             .collect { (changes, _) -> if (changes.isNotEmpty()) latestSave() }
     }
     LaunchedEffect(draft) {
-        snapshotFlow { draft.encode() }
+        snapshotFlow { latestPrices }
             .distinctUntilChanged()
-            .debounce(400)
-            .collect { draft.persist(it) }
+            .collect { prices ->
+                draft.dropSettled(prices)
+                if (!state.isLoading) priceHistory.observeRemote(prices)
+            }
     }
     // لا يضيع أي تعديل: حفظ فوري عند مغادرة الشاشة أو إخفاء التطبيق أو تبديل التبويب.
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -198,7 +200,6 @@ fun MaterialsScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             latestSave()
-            draft.persist(draft.encode())
         }
     }
     LaunchedEffect(tab) {

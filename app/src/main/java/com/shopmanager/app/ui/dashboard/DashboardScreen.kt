@@ -1,7 +1,6 @@
 package com.shopmanager.app.ui.dashboard
 
 import com.shopmanager.app.ui.common.AppTopBar
-import com.shopmanager.app.ui.common.AppTopBarMenuButton
 import com.shopmanager.app.ui.common.AppTopBarScroll
 import com.shopmanager.app.ui.common.rememberAppTopBarScroll
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -23,6 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Storefront
@@ -108,7 +110,7 @@ fun DashboardScreen(
     onNavigateToDebts: () -> Unit = {},
     onNavigateToMaterials: () -> Unit = {},
     onOpenMissingFinder: () -> Unit = {},
-    onOpenDrawer: () -> Unit = {},
+    onOpenAdmin: () -> Unit = {},
     notesViewModel: com.shopmanager.app.ui.notes.NotesViewModel? = null,
     onOpenPerson: (String) -> Unit = {},
     onOpenMaterial: (String) -> Unit = {},
@@ -183,7 +185,9 @@ fun DashboardScreen(
                 syncLabel = syncLabel,
                 syncProblem = syncProblem,
                 scroll = topBarScroll,
-                onOpenDrawer = onOpenDrawer,
+                onOpenNotes = onOpenNotes,
+                onOpenSettings = onOpenSettings,
+                onOpenAdmin = onOpenAdmin,
                 onSyncClick = { if (syncProblem) scope.launch { SyncRetry.forceReconnect() } }
             )
         }
@@ -284,7 +288,9 @@ private fun HomeHeader(
     syncLabel: String,
     syncProblem: Boolean,
     scroll: AppTopBarScroll,
-    onOpenDrawer: () -> Unit,
+    onOpenNotes: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenAdmin: () -> Unit,
     onSyncClick: () -> Unit
 ) {
     var greeting by remember { mutableStateOf(timeBasedGreeting()) }
@@ -299,7 +305,11 @@ private fun HomeHeader(
         subtitle = greeting.text,
         large = true,
         scroll = scroll,
-        navigation = { AppTopBarMenuButton(onOpenDrawer) },
+        actions = listOf(
+            com.shopmanager.app.ui.common.TopBarAction(Icons.Default.StickyNote2, "الملاحظات", onOpenNotes),
+            com.shopmanager.app.ui.common.TopBarAction(Icons.Default.Settings, "الإعدادات", onOpenSettings),
+            com.shopmanager.app.ui.common.TopBarAction(Icons.Default.AdminPanelSettings, "إعدادات المسؤول", onOpenAdmin)
+        ),
         endContent = { HomeSyncChip(label = syncLabel, problem = syncProblem, onClick = onSyncClick) }
     )
 }

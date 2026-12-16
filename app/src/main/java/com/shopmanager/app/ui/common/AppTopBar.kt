@@ -24,7 +24,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
@@ -232,8 +232,8 @@ fun AppTopBarBackButton(onClick: () -> Unit, modifier: Modifier = Modifier, labe
 }
 
 @Composable
-fun AppTopBarMenuButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = "القائمة") {
-    AppTopBarIconButton(Icons.Default.Menu, label, onClick, modifier)
+fun AppTopBarMenuButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = "الرئيسية") {
+    AppTopBarIconButton(Icons.Default.Home, label, onClick, modifier)
 }
 
 @Composable

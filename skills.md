@@ -42,3 +42,26 @@
 - data/materials/SmartSuggestions.kt (pure) + MaterialsViewModel.smartSuggestions: reason-labelled suggestion strip
 - ui/materials/MaterialCatalogScreen.kt: "+" in top bar, strip, "in shortages" marker, plain group headers
 - Firestore: new optional field `manualOrder` on materials docs; included in backup/restore
+
+## 2026-12-16 navigation and price sync
+- app/src/main/java/com/shopmanager/app/ui/common/FloatingBottomNav.kt
+  - bottom bar has 3 tabs only: debts, materials, chat; no tab selected while on home
+  - tabIndexAt handles selectedIndex = -1
+- app/src/main/java/com/shopmanager/app/ui/common/AppTopBar.kt
+  - AppTopBarMenuButton now draws a home icon (label الرئيسية)
+- app/src/main/java/com/shopmanager/app/ShopManagerApp.kt
+  - onOpenDrawer of debts, materials, chat now calls openPager(PAGE_DASHBOARD)
+  - AppMenuPopup and menuOpen removed; admin/settings/notes passed to both home screens
+- app/src/main/java/com/shopmanager/app/ui/common/AppMenuPopup.kt
+  - deleted
+- app/src/main/java/com/shopmanager/app/assistant/ui/AssistantHomeScreen.kt, ui/dashboard/DashboardScreen.kt
+  - header shows 3 action icons: notes, settings, admin (home only)
+- app/src/main/java/com/shopmanager/app/ui/materials/MaterialsPricesSection.kt
+  - PricesDraft no longer restores persisted drafts (stale local values were overriding and re-saving over other devices)
+  - PricesDraft.dropSettled clears drafts equal to the cloud price
+  - LocalPriceHistory.observeRemote records price changes made on other devices using a stored baseline
+- app/src/main/java/com/shopmanager/app/ui/materials/MaterialsScreen.kt
+  - collects price snapshots into dropSettled and observeRemote
+
+## Open items
+- notifications: audit only, no confirmed fault yet; waiting for the exact symptom from the user

@@ -247,7 +247,6 @@ data class BottomNavTab(
 )
 
 private val BottomNavTabs = listOf(
-    BottomNavTab(Icons.Outlined.Home, Icons.Filled.Home, "الرئيسية", 0),
     BottomNavTab(Icons.Outlined.AttachMoney, Icons.Filled.AttachMoney, "الديون", 1),
     BottomNavTab(Icons.Outlined.Inventory2, Icons.Filled.Inventory2, "المواد", 2),
     BottomNavTab(Icons.Outlined.Forum, Icons.Filled.Forum, "الدردشة", 3, dotBadge = true)
@@ -263,7 +262,7 @@ private const val ActiveTabWeight = 2.3f
 private fun tabIndexAt(x: Float, width: Float, rtl: Boolean, selectedIndex: Int): Int {
     val count = BottomNavTabs.size
     val from = (if (rtl) width - x else x).coerceIn(0f, width)
-    val total = (count - 1) + ActiveTabWeight
+    val total = if (selectedIndex in 0 until count) (count - 1) + ActiveTabWeight else count.toFloat()
     var acc = 0f
     for (i in 0 until count) {
         acc += (if (i == selectedIndex) ActiveTabWeight else 1f) / total * width
@@ -363,7 +362,7 @@ private fun BottomTabsRow(
     val reduce = MotionSpecs.reduceMotion()
     val haptics = LocalHapticFeedback.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val selectedIndex = BottomNavTabs.indexOfFirst { it.page == selectedPage }.coerceAtLeast(0)
+    val selectedIndex = BottomNavTabs.indexOfFirst { it.page == selectedPage }
     val currentSelected by rememberUpdatedState(selectedIndex)
     val currentOnSelect by rememberUpdatedState(onSelectPage)
 
