@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -114,6 +115,11 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         }
         .retryOnError { _hasSyncError.value = true }
 
+    private val unitPricesFlow = repo.listenUnitPrices()
+        .distinctUntilChanged()
+        .retryOnError { }
+        .onStart { emit(emptyMap()) }
+
     @Volatile private var latestRecords: List<PriceRecord> = emptyList()
     private val catalogLoaded = MutableStateFlow(false)
 
@@ -130,9 +136,9 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     // up once to the real total instead of jittering through partial ones.
     // PERF: التجميع (groupBy/sum) والـdebounce وآثار onEach تجري على Dispatchers.Default
     // لا على الخيط الرئيسي (مجال viewModelScope)، فلا تأكل وقت الرسم على الهواتف الضعيفة.
-    val uiState: StateFlow<MaterialsUiState> = combine(materialsFlow, pricesFlow, catalog) { materials, records, cat ->
+    val uiState: StateFlow<MaterialsUiState> = combine(materialsFlow, pricesFlow, catalog, unitPricesFlow) { materials, records, cat, unitPrices ->
         latestRecords = records
-        MaterialsUiState(materials = materials, prices = resolvePrices(records, cat, materials), isLoading = false)
+        MaterialsUiState(materials = materials, prices = resolvePrices(records, cat, materials) + unitPrices, isLoading = false)
     }.debounce(200).flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MaterialsUiState())
 
@@ -649,6 +655,18 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (e: Exception) {
                 WriteErrorLog.record("المواد", "تعذر حفظ الأسعار", e)
                 _message.value = "تعذر حفظ الأسعار: ${e.message ?: "تحقق من الاتصال"}"
+            }
+        }
+    }
+
+    fun setUnitPrice(name: String, unit: String, price: Double) {
+        viewModelScope.launch {
+            try {
+                repo.setUnitPrice(name, unit, price)
+                InstantBackupWorker.requestNow(getApplication())
+            } catch (e: Exception) {
+                WriteErrorLog.record("المواد", "تعذر حفظ سعر الوحدة", e)
+                _message.value = "تعذر حفظ السعر: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
     }

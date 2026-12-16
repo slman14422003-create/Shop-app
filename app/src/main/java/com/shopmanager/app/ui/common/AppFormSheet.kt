@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.common
 
+import com.shopmanager.app.data.performance.MotionSpecs
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,7 +66,7 @@ fun AppFormSheet(
     val cs = MaterialTheme.colorScheme
     val accent = appAccent()
     val emphasis = if (emphasisColor == Color.Unspecified) accent else emphasisColor
-    val tileColor by animateColorAsState(targetValue = emphasis, label = "formSheetTile")
+    val tileColor by animateColorAsState(targetValue = emphasis, animationSpec = MotionSpecs.contentTween(), label = "formSheetTile")
 
     ModalBottomSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
@@ -165,7 +166,7 @@ fun PrioritySelector(
                     index == 0 -> cs.surfaceContainerHighest
                     else -> tone
                 },
-                label = "prioritySegmentBg"
+                animationSpec = MotionSpecs.contentTween(), label = "prioritySegmentBg"
             )
             val fg by animateColorAsState(
                 targetValue = when {
@@ -174,7 +175,7 @@ fun PrioritySelector(
                     index == 1 -> Color(0xFF2B2100)
                     else -> Color.White
                 },
-                label = "prioritySegmentFg"
+                animationSpec = MotionSpecs.contentTween(), label = "prioritySegmentFg"
             )
             Row(
                 Modifier

@@ -622,7 +622,7 @@ object MotionSpecs {
 
     /** حجم الانكماش عند الضغط. */
     @Composable
-    fun pressScale(): Float = if (isHigh()) 0.91f else 0.95f
+    fun pressScale(): Float = if (isHigh()) 0.96f else 0.97f
 
     @Composable
     fun <T> quickSpring(): FiniteAnimationSpec<T> =
@@ -664,8 +664,8 @@ object MotionSpecs {
     )
 
     // ───────────────────────── التنقل والدخول ─────────────────────────
-    //  - HIGH: انزلاق + تصغير الشاشة المغطّاة (94%).
-    //  - LOW: تلاشٍ بسيط قصير فقط (بلا انزلاق ولا scale).
+    //  - كل المستويات: الشاشة الجديدة فقط تتلاشى وتنزلق مسافة قصيرة، والمغطّاة ثابتة بلا تصغير ولا تعتيم.
+    //  - LOW: مدد أقصر.
 
     @Composable
     fun navMillis(): Int = if (isHigh()) alignMs(screenPushMs) else lowNavPushMs
@@ -678,9 +678,6 @@ object MotionSpecs {
     @Composable
     fun navPopMillis(): Int = if (isHigh()) alignMs(screenPopMs) else lowNavPopMs
 
-    /** أقصى تعتيم على الشاشة المغطّاة أثناء الدفع (يُرسم بـ drawBehind بلا alpha على الشجرة). */
-    const val navScrimAlpha = 0.30f
-
     @Composable
     fun pagerMillis(): Int = if (isHigh()) alignMs(emphasizedMs) else fastMs
 
@@ -690,17 +687,17 @@ object MotionSpecs {
     // ───────────────────────── انتقالات جاهزة ─────────────────────────
 
     @Composable
-    fun popEnter(): EnterTransition = fadeIn(popInSpring()) + scaleIn(popInSpring(), initialScale = 0.6f)
+    fun popEnter(): EnterTransition = fadeIn(popInSpring()) + scaleIn(popInSpring(), initialScale = 0.85f)
 
     @Composable
-    fun popExit(): ExitTransition = fadeOut(popInSpring()) + scaleOut(popInSpring(), targetScale = 0.6f)
+    fun popExit(): ExitTransition = fadeOut(popInSpring()) + scaleOut(popInSpring(), targetScale = 0.85f)
 
     /** نسخة للأسطح الكبيرة (لوحات، بطاقات، نوافذ): 0.6 كبيرة جداً عليها فتبدو كانفجار؛ 0.88 أهدأ. */
     @Composable
-    fun popEnterLarge(): EnterTransition = fadeIn(popInSpring()) + scaleIn(popInSpring(), initialScale = 0.88f)
+    fun popEnterLarge(): EnterTransition = fadeIn(popInSpring()) + scaleIn(popInSpring(), initialScale = 0.94f)
 
     @Composable
-    fun popExitLarge(): ExitTransition = fadeOut(popInSpring()) + scaleOut(popInSpring(), targetScale = 0.88f)
+    fun popExitLarge(): ExitTransition = fadeOut(popInSpring()) + scaleOut(popInSpring(), targetScale = 0.94f)
 
     /** لوحات تنزلق من جانب (مواد مقترحة/أعضاء المجموعة). dir: ‎+1 LTR / ‎-1 RTL. LOW: تلاشٍ فقط. */
     @Composable
@@ -786,9 +783,9 @@ object MotionSpecs {
 
     // نظام حركة الشاشات الموحّد (دخول/إغلاق بنفس المنحنى navEasing). قيم حرفية عمداً (انظر التعليق أعلاه).
     /** دفع شاشة (دخول). */
-    const val screenPushMs = 440
+    const val screenPushMs = 360
     /** إغلاق/رجوع: أسرع من الدخول بنحو الثلث. */
-    const val screenPopMs = 300
+    const val screenPopMs = 260
     /** كل ما يظهر فوق المحتوى (حوار، لوحة، قائمة). */
     const val overlayMs = 260
     /** أصغر حركة مرئية. */
@@ -796,12 +793,8 @@ object MotionSpecs {
     /** LOW: انزلاق قصير + تلاشٍ بدل تلاشٍ لحظي. */
     const val lowNavPushMs = 200
     const val lowNavPopMs = 160
-    const val lowSlideDp = 24
-    /** ظهور محتوى الشاشة المدفوعة تدريجياً بعد بدء الانزلاق (انظر navStagger). */
-    const val navStaggerDelayMs = 140
-    const val navStaggerStepMs = 45
-    const val navStaggerMax = 4
-    const val navContentMs = 320
+    /** مسافة الانزلاق القصيرة لدخول/خروج الشاشة. */
+    const val navSlideDp = 28
     const val burstMs = 950
 
     /** Standard easing for small, utility motion. */
@@ -841,10 +834,10 @@ object MotionSpecs {
 
     /** Dialog / sheet appearance and disappearance. */
     @Composable
-    fun dialogEnter(): EnterTransition = fadeIn(enterSpec()) + scaleIn(enterSpec(), initialScale = 0.92f)
+    fun dialogEnter(): EnterTransition = fadeIn(enterSpec()) + scaleIn(enterSpec(), initialScale = 0.96f)
 
     @Composable
-    fun dialogExit(): ExitTransition = fadeOut(exitSpec()) + scaleOut(exitSpec(), targetScale = 0.96f)
+    fun dialogExit(): ExitTransition = fadeOut(exitSpec()) + scaleOut(exitSpec(), targetScale = 0.98f)
 
     // ───────────────────────── دورات الحركة اللانهائية (تُفعَّل حسب المستوى فقط) ─────────────────────────
     const val shimmerMs = 1300      // لمعان هيكل التحميل (القوي)

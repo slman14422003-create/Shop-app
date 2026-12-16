@@ -82,7 +82,7 @@ fun GlassAlertDialog(
         var visible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { visible = true }
         val scale by animateFloatAsState(
-            targetValue = if (visible) 1f else 0.86f,
+            targetValue = if (visible) 1f else 0.94f,
             animationSpec = MotionSpecs.popInSpring(),
             label = "glassDialogScale"
         )

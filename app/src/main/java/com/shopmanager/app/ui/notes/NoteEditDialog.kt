@@ -1,5 +1,7 @@
 package com.shopmanager.app.ui.notes
 
+import com.shopmanager.app.ui.common.dialogFadeIn
+import com.shopmanager.app.ui.common.AnchoredPopupMenu
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarBackButton
 import com.shopmanager.app.ui.common.TopBarAction
@@ -159,6 +161,7 @@ fun NoteEditScreen(
             decorFitsSystemWindows = false
         )
     ) {
+        Box(Modifier.fillMaxSize().dialogFadeIn()) {
             NoteEditScreenContent(
                 isNew = initial == null,
                 isSaving = isSaving,
@@ -201,7 +204,7 @@ fun NoteEditScreen(
                             enabled = !isSaving,
                             onClick = { linkMenuExpanded = true }
                         )
-                        DropdownMenu(expanded = linkMenuExpanded, onDismissRequest = { linkMenuExpanded = false }) {
+                        AnchoredPopupMenu(expanded = linkMenuExpanded, onDismissRequest = { linkMenuExpanded = false }) {
                             DropdownMenuItem(text = { Text("بدون ربط") }, onClick = {
                                 linkType = NoteLinkType.NONE; linkedId = ""; linkedName = ""
                                 linkMenuExpanded = false
@@ -218,7 +221,7 @@ fun NoteEditScreen(
                         // Picking "عميل"/"مادة" above immediately opens this
                         // second menu so choosing the *specific* one is a single
                         // continuous flow instead of a separate follow-up tap.
-                        DropdownMenu(expanded = pickerMenuExpanded, onDismissRequest = { pickerMenuExpanded = false }) {
+                        AnchoredPopupMenu(expanded = pickerMenuExpanded, onDismissRequest = { pickerMenuExpanded = false }) {
                             val options: List<Pair<String, String>> = when (linkType) {
                                 NoteLinkType.PERSON -> persons.map { it.id to it.name }
                                 NoteLinkType.MATERIAL -> materials.map { it.id to it.name }
@@ -267,6 +270,7 @@ fun NoteEditScreen(
                 }
             }
         }
+    }
     }
 
 /**

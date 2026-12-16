@@ -436,7 +436,7 @@ fun AppTopBar(
                             if (needsMore) {
                                 Box {
                                     AppTopBarIconButton(Icons.Default.MoreVert, "المزيد", { menuOpen = true })
-                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    AnchoredPopupMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                         menuItems.forEach { item ->
                                             DropdownMenuItem(
                                                 text = { Text(item.label, color = item.tint ?: cs.onSurface) },

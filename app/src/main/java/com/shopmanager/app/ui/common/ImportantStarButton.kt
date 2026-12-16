@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.common
 
+import com.shopmanager.app.data.performance.MotionSpecs
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -50,11 +51,11 @@ fun ImportantStarButton(
     val red = tone
     val bg by animateColorAsState(
         targetValue = if (checked) red.copy(alpha = 0.18f) else cs.surfaceContainerHighest,
-        label = "starBg"
+        animationSpec = MotionSpecs.contentTween(), label = "starBg"
     )
     val tint by animateColorAsState(
         targetValue = if (checked) red else cs.onSurfaceVariant,
-        label = "starTint"
+        animationSpec = MotionSpecs.contentTween(), label = "starTint"
     )
     val scale by animateFloatAsState(
         targetValue = if (checked) 1.12f else 1f,

@@ -29,6 +29,8 @@ enum class MaterialUnit(val label: String) {
     OKE("لوقية"),
     HALF_OKE("نص لوقية"),
     QUARTER_OKE("ربع لوقية"),
+    CARD("كرت"),
+    PACK("بكج"),
     NONE("");
 
     companion object {
@@ -54,6 +56,14 @@ val MaterialUnit.display: String
         MaterialUnit.QUARTER_OKE -> UnitNames.DISPLAY_QUARTER_OKE
         else -> label
     }
+
+val MaterialUnit.isPackaging: Boolean
+    get() = this == MaterialUnit.CARD || this == MaterialUnit.PACK
+
+val MaterialUnit.takesQuantity: Boolean
+    get() = this == MaterialUnit.KG || this == MaterialUnit.NONE || isPackaging
+
+fun unitPriceKey(name: String, unit: MaterialUnit): String = name.trim() + "\u2063" + unit.label
 
 /** نفس [display] لكن انطلاقاً من النص المخزَّن (مثل Material.unit). */
 fun displayUnit(stored: String): String = UnitNames.display(stored)
@@ -154,15 +164,19 @@ data class MaterialsWeightSummary(
     val kilos: Double = 0.0,
     val okes: Double = 0.0,
     val pieces: Double = 0.0,
+    val cards: Double = 0.0,
+    val packs: Double = 0.0,
     val count: Int = 0
 ) {
-    val hasAnything: Boolean get() = kilos > 0.0 || okes > 0.0 || pieces > 0.0
+    val hasAnything: Boolean get() = kilos > 0.0 || okes > 0.0 || pieces > 0.0 || cards > 0.0 || packs > 0.0
 }
 
 fun List<Material>.weightSummary(): MaterialsWeightSummary {
     var kilos = 0.0
     var okes = 0.0
     var pieces = 0.0
+    var cards = 0.0
+    var packs = 0.0
     for (m in this) {
         val q = m.quantity
         when (MaterialUnit.fromLabel(m.unit)) {
@@ -172,10 +186,12 @@ fun List<Material>.weightSummary(): MaterialsWeightSummary {
             MaterialUnit.OKE -> okes += q
             MaterialUnit.HALF_OKE -> okes += q * 0.5
             MaterialUnit.QUARTER_OKE -> okes += q * 0.25
+            MaterialUnit.CARD -> cards += q
+            MaterialUnit.PACK -> packs += q
             MaterialUnit.NONE -> pieces += q
         }
     }
-    return MaterialsWeightSummary(kilos = kilos, okes = okes, pieces = pieces, count = size)
+    return MaterialsWeightSummary(kilos = kilos, okes = okes, pieces = pieces, cards = cards, packs = packs, count = size)
 }
 
 // ============================================================================
@@ -207,6 +223,8 @@ fun MaterialUnit.kgFactor(): Double = when (this) {
     MaterialUnit.OKE -> OKE_IN_KG
     MaterialUnit.HALF_OKE -> OKE_IN_KG * 0.5
     MaterialUnit.QUARTER_OKE -> OKE_IN_KG * 0.25
+    MaterialUnit.CARD -> 1.0
+    MaterialUnit.PACK -> 1.0
     MaterialUnit.NONE -> 1.0
 }
 
@@ -218,12 +236,16 @@ fun Material.weightInKg(): Double = quantity * MaterialUnit.fromLabel(unit).kgFa
 
 /** سعر الصف = سعر الكيلو × الوزن. null إذا لم تُسعَّر المادة بعد. */
 fun Material.linePrice(pricePerKg: Double?): Double? =
-    if (pricePerKg == null) null else roundMoney(pricePerKg * weightInKg())
+    if (pricePerKg == null || MaterialUnit.fromLabel(unit).isPackaging) null else roundMoney(pricePerKg * weightInKg())
 
 /** سعر المادة من خريطة الأسعار (البحث بالاسم كما هو، ثم بعد قصّ الفراغات). */
 fun Map<String, Double>.priceOf(name: String): Double? = this[name] ?: this[name.trim()]
 
-fun Material.linePrice(prices: Map<String, Double>): Double? = linePrice(prices.priceOf(name))
+fun Material.linePrice(prices: Map<String, Double>): Double? {
+    val u = MaterialUnit.fromLabel(unit)
+    if (u.isPackaging) return prices[unitPriceKey(name, u)]?.let { roundMoney(it * quantity) }
+    return linePrice(prices.priceOf(name))
+}
 
 /** نتيجة تجميع أسعار القائمة: المجموع + عدد المواد التي لا سعر لها (غير داخلة في المجموع). */
 data class MaterialsPriceSummary(val total: Double = 0.0, val unpriced: Int = 0)

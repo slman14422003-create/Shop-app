@@ -1,8 +1,6 @@
 package com.shopmanager.app
 
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import com.shopmanager.app.ui.common.LocalNavMotionActive
@@ -84,8 +82,6 @@ import com.shopmanager.app.assistant.ui.AssistantSettingsScreen
 import com.shopmanager.app.ui.debts.DebtsScreen
 import com.shopmanager.app.ui.debts.DebtsViewModel
 import com.shopmanager.app.ui.debts.PersonDetailScreen
-import com.shopmanager.app.ui.common.LocalNavAnimatedScope
-import com.shopmanager.app.ui.common.LocalSharedTransitionScope
 import com.shopmanager.app.ui.lock.BiometricAuth
 import com.shopmanager.app.ui.materials.MaterialCatalogScreen
 import com.shopmanager.app.ui.materials.MaterialsScreen
@@ -110,7 +106,7 @@ import com.shopmanager.app.ui.settings.SettingsScreen
 import com.shopmanager.app.ui.theme.AppThemeMode
 import com.shopmanager.app.data.performance.MotionSpecs
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 
 @Composable
 internal fun ShopManagerApp(
@@ -213,45 +209,24 @@ internal fun ShopManagerApp(
         }
     }
 
-    // BUG FIXED ("ترابط بين جميع الانميشن"): tapping a bottom-nav tab (or a
-    // notification landing on a specific tab) drove the SAME pager as
-    // swiping between Home/Debts/Materials/Notes, but through
-    // `animateScrollToPage()`'s own default spec — a generic Compose
-    // spring, completely unrelated to the deliberately-tuned iOS-style
-    // curve (`MotionSpecs.claudeEasing`/`pushSlideSpec` below) every *pushed* screen
-    // (Settings, Person Detail, ...) already animates with. The two kinds
-    // of navigation in this same app were animating on two unrelated
-    // curves/timings, which is exactly what reads as inconsistent even
-    // though each one individually looked fine. This uses the identical
-    // cubic-bezier shape (and the same LOW-tier "skip it" convention) so a
-    // tab switch and a screen push now feel like the same design language
-    // instead of two different ones stitched together.
     val isLowTierForPager = LocalPerformanceTier.current == PerformanceTier.LOW
-    // alpha + scale معاً للصفحة كاملة مكلف: نحتفظ به لـ HIGH على شاشة 90Hz فصاعداً فقط؛
-    // على 60Hz (وفي MEDIUM) تلاشٍ بسيط بلا طبقة خارج الشاشة.
-    val pagerTabAnimationSpec: FiniteAnimationSpec<Float> =
-        tween(MotionSpecs.pagerMillis().coerceAtLeast(150), easing = MotionSpecs.navEasing)
+    val reduceTabMotion = MotionSpecs.reduceMotion()
+    val tabFade = remember { androidx.compose.animation.core.Animatable(1f) }
+    val tabFadeOutSpec = MotionSpecs.exitSpec<Float>()
+    val tabFadeInSpec = MotionSpecs.contentTween<Float>()
 
     @OptIn(ExperimentalFoundationApi::class)
     fun openPager(page: Int, animate: Boolean = true) {
-        // FIX (تعارض حركتين): كان openPager يشغّل انزلاق الـ pager بالتوازي مع (أ) سحب شاشة مدفوعة
-        // (popUpTo داخل navigateTopLevel) أو (ب) دفع شاشة جديدة فوقه مباشرة (فتح عميل من الرئيسية/الملاحظات)،
-        // فتتحرك الشاشة المغطّاة بحركتين مختلفتين معاً وتظهر اهتزازاً. الآن: الانزلاق المتحرك فقط عندما
-        // نكون فعلاً على الـ pager ولا تُشغَّل حركة تنقل أخرى؛ وإلا يقفز التبويب فوراً خلف الانتقال.
         val alreadyOnPager = navController.currentDestination?.route == ROUTE_MAIN_PAGER
         navigateTopLevel(navController, ROUTE_MAIN_PAGER)
         pagerScope.launch {
-            // LOW: تبديل التبويب فوري — انزلاق صفحتين كاملتين (مع تركيب الصفحة الجديدة في أول
-            // إطار) هو أثقل ما في التنقل على المعالج الرسومي القديم.
-            if (isLowTierForPager || !animate || !alreadyOnPager) pagerState.scrollToPage(page)
-            else {
-                // انتقال بعيد (مثلاً الرئيسية ← الدردشة): نقفز إلى الصفحة المجاورة للهدف أولاً ثم
-                // ننزلق خطوة واحدة فقط، بدل المرور على كل الصفحات الوسيطة وتركيبها أثناء الحركة.
-                val from = pagerState.currentPage
-                if (kotlin.math.abs(page - from) > 1) {
-                    pagerState.scrollToPage(if (page > from) page - 1 else page + 1)
-                }
-                pagerState.animateScrollToPage(page, animationSpec = pagerTabAnimationSpec)
+            if (isLowTierForPager || reduceTabMotion || !animate || !alreadyOnPager || page == pagerState.currentPage) {
+                tabFade.snapTo(1f)
+                pagerState.scrollToPage(page)
+            } else {
+                tabFade.animateTo(0f, tabFadeOutSpec)
+                pagerState.scrollToPage(page)
+                tabFade.animateTo(1f, tabFadeInSpec)
             }
         }
     }
@@ -461,49 +436,17 @@ internal fun ShopManagerApp(
         val popSlideSpec: FiniteAnimationSpec<IntOffset> = tween(popMs, easing = MotionSpecs.navEasing)
         val navFadeSpec: FiniteAnimationSpec<Float> = tween(pushMs, easing = MotionSpecs.navEasing)
         val popFadeSpec: FiniteAnimationSpec<Float> = tween(popMs, easing = MotionSpecs.navEasing)
-        // LOW: انزلاق قصير (24dp) مع التلاشي بدل تلاشٍ لحظي بلا حركة.
-        val lowSlidePx = with(LocalDensity.current) { MotionSpecs.lowSlideDp.dp.roundToPx() }
-        // REPLACED THE OLD ALPHA-DIM ("الانميشن غير جميل / بدي ياه متكامل
-        // وبلا تقطيع"): the covered screen used to dim via fadeOut/fadeIn
-        // down to 72% alpha while it translated. Animating the *alpha* of a
-        // whole subtree full of Material3 ElevatedCards means every card's
-        // shadow gets re-composited at a shifting opacity on top of
-        // whatever's underneath it, frame by frame — on a weaker GPU that
-        // shows up as visible banding/seams right where the shadows are,
-        // reading as "تقطيع" (choppy) rather than one solid, cohesive
-        // sheet of UI sliding as a unit. Scale reads as pure depth instead
-        // (the same "recede a step back" cue iOS/Claude modals already use
-        // elsewhere in this app) with nothing to re-blend, so it stays a
-        // single flat layer moving — smooth on any GPU, and the *same*
-        // slide+scale language as everything else (see MotionSpecs'
-        // popInSpring/quickSpring), which is what makes it read as one
-        // integrated motion system instead of a one-off for this screen.
-        val pushScaleSpec: FiniteAnimationSpec<Float> = tween(pushMs, easing = MotionSpecs.navEasing)
-        val popScaleSpec: FiniteAnimationSpec<Float> = tween(popMs, easing = MotionSpecs.navEasing)
+        val navSlidePx = with(LocalDensity.current) { MotionSpecs.navSlideDp.dp.roundToPx() }
         val reduceNav = MotionSpecs.reduceMotion()
-        val backEnter: () -> EnterTransition = {
-            when {
-                reduceNav -> EnterTransition.None
-                isLowTier -> EnterTransition.None
-                // عكس الدخول: الشاشة التي كانت مغطّاة تعود من 94% إلى 100% وينزلق ثلث عرضها.
-                else -> slideInHorizontally(popSlideSpec) { fullWidth -> -dirSign * fullWidth * 3 / 10 } +
-                    scaleIn(popScaleSpec, initialScale = 0.94f)
-            }
-        }
         val backExit: () -> ExitTransition = {
-            when {
-                reduceNav -> ExitTransition.None
-                isLowTier -> fadeOut(popFadeSpec) + slideOutHorizontally(popSlideSpec) { fullWidth -> dirSign * lowSlidePx }
-                else -> slideOutHorizontally(popSlideSpec) { fullWidth -> dirSign * fullWidth }
-            }
+            if (reduceNav) ExitTransition.None
+            else fadeOut(popFadeSpec) + slideOutHorizontally(popSlideSpec) { dirSign * navSlidePx }
         }
         CompositionLocalProvider(
             LocalFloatingBottomNavHeight provides if (pillVisible) floatingNavHeight else 0.dp,
             LocalTabScrollToTop provides tabScrollTop,
             LocalNavMotionActive provides navMotionActive
         ) {
-        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
         NavHost(
             navController = navController,
             startDestination = ROUTE_MAIN_PAGER,
@@ -525,43 +468,24 @@ internal fun ShopManagerApp(
                         Modifier
                     }
                 ),
-            // التنقل: NavHost نفسه يتولى الحركة (دفع وسحب) والرجوع التنبؤي — سحبة الحافة
-            // وزر الرجوع يشغّلان نفس الانتقال تماماً (عكس حركة الدخول):
-            //  - دفع (enter/exit): الشاشة الجديدة تنزلق بكامل العرض من اليمين، والشاشة
-            //    المغطّاة تنزلق ثلث عرضها لليسار وتُصغَّر إلى 94% (انظر pushScaleSpec).
-            // مستويان (انظر MotionSpecs.navMillis):
-            //  - LOW: تلاشٍ متقاطع قصير فقط، بلا انزلاق ولا scale.
-            //  - HIGH: انزلاق + تصغير الشاشة المغطّاة إلى 94% (أغنى عمق بصري).
             enterTransition = {
-                when {
-                    reduceNav -> EnterTransition.None
-                    isLowTier -> fadeIn(navFadeSpec) + slideInHorizontally(pushSlideSpec) { dirSign * lowSlidePx }
-                    else -> slideInHorizontally(pushSlideSpec) { fullWidth -> dirSign * fullWidth }
-                }
+                if (reduceNav) EnterTransition.None
+                else fadeIn(navFadeSpec) + slideInHorizontally(pushSlideSpec) { dirSign * navSlidePx }
             },
-            exitTransition = {
-                when {
-                    reduceNav -> ExitTransition.None
-                    // LOW: طبقة واحدة فقط تتحرك (الشاشة الجديدة تتلاشى فوق القديمة الثابتة)،
-                    // بدل تلاشٍ متقاطع لشاشتين كاملتين = نصف عمل المعالج الرسومي على 40Hz.
-                    isLowTier -> ExitTransition.None
-                    else -> slideOutHorizontally(pushSlideSpec) { fullWidth -> -dirSign * fullWidth * 3 / 10 } +
-                        scaleOut(pushScaleSpec, targetScale = 0.94f)
-                }
-            },
-            popEnterTransition = { backEnter() },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
             popExitTransition = { backExit() },
-            predictivePopEnterTransition = { backEnter() },
+            predictivePopEnterTransition = { EnterTransition.None },
             predictivePopExitTransition = { backExit() }
         ) {
             screen(navController, ROUTE_MAIN_PAGER) {
-                CompositionLocalProvider(LocalNavAnimatedScope provides this@screen) {
+                
                 // One shared surface for Home, Debts, Materials, and Notes —
                 // `userScrollEnabled = false` below means the user can never
                 // drag between them directly; every switch goes through
                 // `openPager()` (drawer tap / quick action / notification),
-                // which still animates this exact pager with the same
-                // tuned curve (`pagerTabAnimationSpec`). Each row's own
+                // which fades out, jumps to the page, then fades in (`tabFade`).
+                // Each row's own
                 // delete action stays a tap (see DeleteIconButton) rather
                 // than a horizontal swipe either way.
                 //
@@ -574,7 +498,7 @@ internal fun ShopManagerApp(
                 // moves via `animateScrollToPage()` (see `userScrollEnabled`
                 // below) that per-frame drag transform has no reason to
                 // exist at all — the programmatic tab-switch animation is
-                // driven entirely by `pagerTabAnimationSpec` instead.
+                // driven entirely by `tabFade` instead.
                 HorizontalPager(
                     state = pagerState,
                     // PERF (تنقّل أنعم): compose الصفحة المجاورة (يمين/يسار)
@@ -591,25 +515,14 @@ internal fun ShopManagerApp(
                     // finger-drag between tabs anymore — see the class-level
                     // FIX/REMOVED comment above this composable() block.
                     userScrollEnabled = false,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = tabFade.value
+                            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                        }
                 ) { page ->
-                    // الأداء القوي فقط: عمق بصري أثناء تبديل التبويب — الصفحة المغادِرة/القادمة
-                    // تصغر قليلاً وتخفت. كله داخل graphicsLayer (مرحلة الرسم)، وعند السكون
-                    // offset = 0 فلا طبقة إضافية. المتوازن والمنخفض: انزلاق خام بلا أي طبقات.
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                // انتقال ناعم بين التبويبات: الصفحة المغادِرة تصغر قليلاً وتخفت والقادمة
-                                // تكبر وتظهر تدريجياً (عمق بصري). كله transform/alpha داخل مرحلة الرسم،
-                                // وعند السكون offset = 0 فلا يتغيّر شيء. الاقتصادي: بلا أي تأثير.
-                                if (!isLowTierForPager) {
-                                    val signed = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                                    val off = kotlin.math.abs(signed).coerceIn(0f, 1f)
-                                    alpha = 1f - 0.25f * off
-                                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                                }
-                            }
+                    Box(Modifier.fillMaxSize()
                     ) {
                     when (page) {
                         PAGE_DASHBOARD -> if (assistantSettings.newHome) Box(
@@ -688,7 +601,7 @@ internal fun ShopManagerApp(
                     }
                     }
                 }
-            }
+            
             }
             screen(navController, ROUTE_NOTES) {
                 // شاشة الملاحظات القديمة كما هي، لكن كشاشة مدفوعة: سهم رجوع + زر "+" خاص بها
@@ -846,7 +759,7 @@ internal fun ShopManagerApp(
                     if (person == null && !personsState.isLoading) navController.safePopBackStack(force = true)
                 }
                 if (person != null) {
-                    CompositionLocalProvider(LocalNavAnimatedScope provides this@screen) {
+                    
                     PersonDetailScreen(
                         person = person,
                         viewModel = debtsViewModel,
@@ -859,11 +772,9 @@ internal fun ShopManagerApp(
                         onBack = { navController.safePopBackStack() },
                         onQuickAdd = { mode -> quickAddRequest = QuickAddRequest(mode, person.id) }
                     )
-                    }
+                    
                 }
             }
-        }
-        }
         }
         } // CompositionLocalProvider
 

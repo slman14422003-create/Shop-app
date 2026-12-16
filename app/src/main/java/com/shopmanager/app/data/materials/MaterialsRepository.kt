@@ -36,6 +36,7 @@ class MaterialsRepository {
     private val db: FirebaseFirestore get() = FirebaseModule.materialsDb
     private val materialsCollection = "spices_final_v12"
     private val pricesCollection = "material_prices"
+    private val unitPricesCollection = "material_unit_prices"
     private val catalogCollection = "materials_catalog"
     private val profitCollection = "material_profit_percent"
     // سجل الأسعار المتغيّرة أُزيل من التطبيق؛ الاسم يبقى فقط لحذف بياناته القديمة من السحابة.
@@ -93,6 +94,31 @@ class MaterialsRepository {
                 trySend(prices)
             }
         awaitClose { registration.remove() }
+    }
+
+    fun listenUnitPrices(): Flow<Map<String, Double>> = callbackFlow {
+        val registration: ListenerRegistration = db.collection(unitPricesCollection)
+            .addSnapshotListener(FirebaseModule.snapshotExecutor) { snapshot, error ->
+                if (error != null) {
+                    close(error)
+                    return@addSnapshotListener
+                }
+                val out = HashMap<String, Double>()
+                snapshot?.documents?.forEach { d ->
+                    val n = d.getString("name") ?: return@forEach
+                    val u = d.getString("unit") ?: return@forEach
+                    out[unitPriceKey(n, MaterialUnit.fromLabel(u))] = d.getDouble("price") ?: 0.0
+                }
+                trySend(out)
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun setUnitPrice(materialName: String, unit: String, price: Double) = withTimeout(WRITE_TIMEOUT_MS) {
+        val n = materialName.trim()
+        db.collection(unitPricesCollection).document(priceDocId(n) + "~" + unit)
+            .set(mapOf("name" to n, "unit" to unit, "price" to price)).awaitQueued()
+        Unit
     }
 
     /** سجلات الأسعار كاملة (الاسم + السعر + المعرّف الثابت) — المصدر الذي يبني [resolvePrices]. */

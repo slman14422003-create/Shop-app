@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.debts
 
+import com.shopmanager.app.data.performance.MotionSpecs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -168,7 +169,7 @@ fun QuickAddSheet(
         tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = AppCardLargeRadius, topEnd = AppCardLargeRadius)
     ) {
-        Crossfade(targetState = showPicker, label = "personPicker") { picking ->
+        Crossfade(targetState = showPicker, animationSpec = MotionSpecs.contentTween(), label = "personPicker") { picking ->
         if (picking) {
             PersonPickerPanel(
                 persons = candidates,
@@ -485,7 +486,7 @@ private fun PersonChip(
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (selected) accent else cs.surfaceContainerHigh, label = "chipBg")
+    val bg by animateColorAsState(if (selected) accent else cs.surfaceContainerHigh, animationSpec = MotionSpecs.contentTween(), label = "chipBg")
     val fg = if (selected) onAccent else cs.onSurface
     Row(
         Modifier

@@ -340,6 +340,8 @@ fun MaterialsScreen(
         MaterialEditDialog(
             initial = m,
             isSaving = isSavingMaterial,
+            prices = state.prices,
+            onSaveUnitPrice = { n, u, p -> viewModel.setUnitPrice(n, u, p) },
             onDismiss = { if (!isSavingMaterial) editingMaterial = null },
             onSave = { name, qty, unit, notes, level ->
                 isSavingMaterial = true

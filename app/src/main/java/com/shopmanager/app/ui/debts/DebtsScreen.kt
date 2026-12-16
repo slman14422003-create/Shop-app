@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.debts
 
+import com.shopmanager.app.ui.common.AnchoredPopupMenu
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarMenuButton
 import com.shopmanager.app.ui.common.TopBarSearch
@@ -99,7 +100,6 @@ import com.shopmanager.app.data.performance.listItemEntrance
 import com.shopmanager.app.ui.common.AnimatedAmount
 import com.shopmanager.app.ui.common.ProgressRing
 import com.shopmanager.app.ui.common.SkeletonCrossfade
-import com.shopmanager.app.ui.common.personSharedBounds
 import com.shopmanager.app.ui.common.pressScale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -612,7 +612,7 @@ private fun SortButton(sort: DebtSort, onSelect: (DebtSort) -> Unit) {
                 modifier = Modifier.size(22.dp)
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        AnchoredPopupMenu(expanded = open, onDismissRequest = { open = false }) {
             DebtSort.values().forEach { option ->
                 DropdownMenuItem(
                     text = {
@@ -906,7 +906,7 @@ private fun PersonRowContent(person: Person, status: PersonStatus) {
             if (ringProgress != null) {
                 ProgressRing(progress = ringProgress, size = 52.dp, color = DebtColorPaid)
             }
-            Box(Modifier.personSharedBounds(person.id, "avatar")) {
+            Box {
             AppIconCircle(color = avatarColor, size = 44.dp) {
                 Text(
                     person.name.firstOrNull()?.uppercase() ?: "?",
@@ -920,7 +920,6 @@ private fun PersonRowContent(person: Person, status: PersonStatus) {
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
             Text(
                 person.name,
-                modifier = Modifier.personSharedBounds(person.id, "name"),
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = AppBodyLargeSize),
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,

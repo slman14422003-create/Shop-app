@@ -1,5 +1,6 @@
 package com.shopmanager.app.assistant.ui
 
+import com.shopmanager.app.ui.common.GlassAlertDialog
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarBackButton
 import com.shopmanager.app.ui.common.AppTopBarIconSize
@@ -191,7 +192,7 @@ fun AssistantChatScreen(
         input = text
     }
     if (confirmClear) {
-        AlertDialog(
+        GlassAlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("مسح السجل") },
             text = { Text("سيُحذف سجل المحادثة من هذا الجهاز فقط. الديون والبيانات لا تتأثر.") },

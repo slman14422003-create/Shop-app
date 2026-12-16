@@ -34,6 +34,13 @@ import androidx.compose.ui.unit.dp
 import com.shopmanager.app.data.materials.Material
 import com.shopmanager.app.data.materials.MaterialUnit
 import com.shopmanager.app.data.materials.level
+import com.shopmanager.app.data.materials.isPackaging
+import com.shopmanager.app.data.materials.takesQuantity
+import com.shopmanager.app.data.materials.unitPriceKey
+import com.shopmanager.app.data.materials.linePrice
+import com.shopmanager.app.ui.common.AppSettingsState
+import com.shopmanager.app.ui.common.Formatters
+import androidx.compose.animation.AnimatedVisibility
 import com.shopmanager.app.ui.common.AppGroupLargeRadius
 import com.shopmanager.app.ui.common.AppSectionTitle
 import com.shopmanager.app.ui.common.AppTextField
@@ -49,16 +56,12 @@ import com.shopmanager.app.data.performance.MotionSpecs
 fun MaterialEditDialog(
     initial: Material?,
     isSaving: Boolean = false,
+    prices: Map<String, Double> = emptyMap(),
+    onSaveUnitPrice: (name: String, unit: String, price: Double) -> Unit = { _, _, _ -> },
     onDismiss: () -> Unit,
     onSave: (name: String, quantity: Double, unit: String, notes: String, level: Int) -> Unit
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
-    // FIX: quantity used to be a free-typed decimal field, which is why
-    // "1.5" (or any other decimal) could end up on a كيلو shortage instead
-    // of a plain whole count. Quantity is now always a whole number - you
-    // pick the size in the unit row below (كيلو / نص كيلو / ربع كيلو /
-    // لوقية / نص لوقية / ربع لوقية) and this is just "how many of that
-    // size", so typing/typo'd decimals can't happen anymore.
     var quantity by remember {
         mutableStateOf((initial?.quantity?.toInt() ?: 1).coerceAtLeast(1))
     }
@@ -66,16 +69,7 @@ fun MaterialEditDialog(
     var notes by remember { mutableStateOf(initial?.notes ?: "") }
     var level by remember { mutableStateOf(initial?.level ?: 0) }
     var error by remember { mutableStateOf<String?>(null) }
-
-    // FIX: a fixed fraction size (نص كيلو، ربع كيلو، لوقية، نص لوقية، ربع
-    // لوقية) is already exactly one of itself the moment it's picked -
-    // "2 نص كيلو" isn't a size anyone actually orders in, they'd just pick
-    // كيلو instead. So the quantity stepper only makes sense for كيلو
-    // (where "2 كيلو" is a normal amount) and بدون (a plain count with no
-    // size at all, like "بيض: 6"). Switching to any of the other units
-    // hides the stepper and pins quantity to 1 so no stale count "1
-    // نص كيلو من 3" -> tapping "نص كيلو" would carry a leftover count.
-    val showQuantityStepper = unit == MaterialUnit.KG || unit == MaterialUnit.NONE
+    var unitPriceText by remember { mutableStateOf<String?>(null) }
 
     val levelTone = com.shopmanager.app.ui.common.priorityColor(level)
     var showNote by remember { mutableStateOf(notes.isNotBlank()) }
@@ -90,48 +84,154 @@ fun MaterialEditDialog(
             when {
                 name.isBlank() -> error = "يرجى إدخال اسم المادة"
                 quantity <= 0 -> error = "يرجى إدخال كمية صحيحة"
-                else -> { error = null; onSave((initial?.name ?: name).trim(), quantity.toDouble(), unit.label, notes.trim(), level) }
+                else -> {
+                    error = null
+                    val finalName = (initial?.name ?: name).trim()
+                    commitUnitPrice(finalName, unit, unitPriceText, prices, onSaveUnitPrice)
+                    onSave(finalName, quantity.toDouble(), unit.label, notes.trim(), level)
+                }
             }
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             AppTextField(
                 value = name, onValueChange = { if (initial == null) name = it }, enabled = initial == null && !isSaving,
                 label = "اسم المادة", modifier = Modifier.fillMaxWidth()
             )
-            if (showQuantityStepper) {
+            ShortageFormFields(
+                name = (initial?.name ?: name),
+                quantity = quantity,
+                previewQuantity = quantity,
+                onQuantity = { quantity = it },
+                unit = unit,
+                onUnit = {
+                    unit = it
+                    if (!it.takesQuantity) quantity = 1
+                },
+                level = level,
+                onLevel = { level = it },
+                notes = notes,
+                onNotes = { notes = it },
+                showNote = showNote,
+                onShowNote = { showNote = true },
+                prices = prices,
+                unitPriceText = unitPriceText,
+                onUnitPriceText = { unitPriceText = it },
+                enabled = !isSaving,
+                error = error
+            )
+        }
+    }
+}
+
+internal fun commitUnitPrice(
+    name: String,
+    unit: MaterialUnit,
+    text: String?,
+    prices: Map<String, Double>,
+    save: (String, String, Double) -> Unit
+) {
+    if (!unit.isPackaging || text == null) return
+    val v = text.toPriceOrNull() ?: return
+    if (v <= 0.0 || v == prices[unitPriceKey(name, unit)]) return
+    save(name, unit.label, v)
+}
+
+@Composable
+internal fun ShortageFormFields(
+    name: String,
+    quantity: Int,
+    previewQuantity: Int,
+    onQuantity: (Int) -> Unit,
+    unit: MaterialUnit,
+    onUnit: (MaterialUnit) -> Unit,
+    level: Int,
+    onLevel: (Int) -> Unit,
+    notes: String,
+    onNotes: (String) -> Unit,
+    showNote: Boolean,
+    onShowNote: () -> Unit,
+    prices: Map<String, Double>,
+    unitPriceText: String?,
+    onUnitPriceText: (String) -> Unit,
+    enabled: Boolean,
+    error: String?
+) {
+    val savedUnitPrice = prices[unitPriceKey(name, unit)]
+    val shownPrice = unitPriceText ?: savedUnitPrice?.toEditText().orEmpty()
+    val typedPrice = if (unit.isPackaging) shownPrice.toPriceOrNull() else null
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        FormSection("الوحدة") {
+            UnitPicker(selected = unit, enabled = enabled, onSelected = onUnit)
+        }
+        AnimatedVisibility(visible = unit.takesQuantity, enter = MotionSpecs.expandEnter(), exit = MotionSpecs.expandExit()) {
+            FormSection("الكمية") {
                 QuantityStepper(
                     value = quantity,
                     unitLabel = unit.display,
-                    enabled = !isSaving,
-                    onValueChange = { quantity = it.coerceAtLeast(1) }
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppSectionTitle("الوحدة")
-                UnitPicker(
-                    selected = unit,
-                    enabled = !isSaving,
-                    onSelected = {
-                        unit = it
-                        if (it != MaterialUnit.KG && it != MaterialUnit.NONE) quantity = 1
-                    }
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppSectionTitle("الأهمية")
-                PrioritySelector(level = level, onLevelChange = { level = it }, enabled = !isSaving)
-            }
-            NoteField(notes = notes, onChange = { notes = it }, expanded = showNote, onExpand = { showNote = true }, enabled = !isSaving)
-            error?.let {
-                Text(
-                    it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(start = 8.dp)
+                    enabled = enabled,
+                    onValueChange = { onQuantity(it.coerceAtLeast(1)) }
                 )
             }
         }
+        AnimatedVisibility(visible = unit.isPackaging, enter = MotionSpecs.expandEnter(), exit = MotionSpecs.expandExit()) {
+            FormSection(if (unit == MaterialUnit.CARD) "سعر الكرت" else "سعر البكج") {
+                AppTextField(
+                    value = shownPrice,
+                    onValueChange = { v -> onUnitPriceText(v.filter { c -> c.isDigit() || c == '.' || c == ',' || c == '٫' }) },
+                    label = "السعر (${AppSettingsState.currencySymbol})",
+                    enabled = enabled,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        TotalPreview(name = name, quantity = previewQuantity, unit = unit, prices = prices, typedUnitPrice = typedPrice)
+        FormSection("الأهمية") {
+            PrioritySelector(level = level, onLevelChange = onLevel, enabled = enabled)
+        }
+        NoteField(notes = notes, onChange = onNotes, expanded = showNote, onExpand = onShowNote, enabled = enabled)
+        error?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(start = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FormSection(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppSectionTitle(title)
+        content()
+    }
+}
+
+@Composable
+private fun TotalPreview(name: String, quantity: Int, unit: MaterialUnit, prices: Map<String, Double>, typedUnitPrice: Double?) {
+    if (name.isBlank()) return
+    val merged = if (unit.isPackaging && typedUnitPrice != null) prices + (unitPriceKey(name, unit) to typedUnitPrice) else prices
+    val total = Material(name = name.trim(), quantity = quantity.toDouble(), unit = unit.label).linePrice(merged) ?: return
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(AppGroupLargeRadius))
+            .background(cs.surfaceContainerHigh)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("الإجمالي المتوقع", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+        Spacer(Modifier.weight(1f))
+        Text(
+            "${Formatters.number(total)} ${AppSettingsState.currencySymbol}",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = cs.onSurface
+        )
     }
 }
 
@@ -274,27 +374,51 @@ private fun StepButton(icon: ImageVector, contentDescription: String, enabled: B
 private val MaterialUnit.pickerLabel: String
     get() = if (this == MaterialUnit.NONE) "بدون" else display
 
-/**
- * منتقي الوحدة: حبّات على نمط [com.shopmanager.app.ui.common.AppChip] — المحددة
- * بلون onSurface ونص surface، وغير المحددة على تعبئة الصفوف. ثلاث حبّات في كل
- * صف (عائلة الكيلو ثم عائلة اللوقية) و"بدون" وحدها بعرض كامل لأنها نوع مختلف من
- * الاختيار (لا وحدة أصلاً).
- */
 @Composable
 fun UnitPicker(selected: MaterialUnit, enabled: Boolean = true, onSelected: (MaterialUnit) -> Unit, modifier: Modifier = Modifier) {
-    val options = listOf(
-        MaterialUnit.KG, MaterialUnit.HALF_KG, MaterialUnit.QUARTER_KG,
-        MaterialUnit.OKE, MaterialUnit.HALF_OKE, MaterialUnit.QUARTER_OKE,
-        MaterialUnit.NONE
-    )
-    Row(
-        modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        options.forEach { option ->
-            UnitPill(option = option, isSelected = option == selected, enabled = enabled, onSelected = onSelected)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        UnitGroup(
+            title = "وزن",
+            options = listOf(
+                MaterialUnit.KG, MaterialUnit.HALF_KG, MaterialUnit.QUARTER_KG,
+                MaterialUnit.OKE, MaterialUnit.HALF_OKE, MaterialUnit.QUARTER_OKE
+            ),
+            selected = selected,
+            enabled = enabled,
+            onSelected = onSelected
+        )
+        UnitGroup(
+            title = "عبوة وعدد",
+            options = listOf(MaterialUnit.CARD, MaterialUnit.PACK, MaterialUnit.NONE),
+            selected = selected,
+            enabled = enabled,
+            onSelected = onSelected
+        )
+    }
+}
+
+@Composable
+private fun UnitGroup(title: String, options: List<MaterialUnit>, selected: MaterialUnit, enabled: Boolean, onSelected: (MaterialUnit) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        )
+        options.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { option ->
+                    UnitPill(
+                        option = option,
+                        isSelected = option == selected,
+                        enabled = enabled,
+                        onSelected = onSelected,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }
@@ -305,20 +429,20 @@ private fun UnitPill(option: MaterialUnit, isSelected: Boolean, enabled: Boolean
     val accent = appAccent()
     val bgColor by animateColorAsState(
         targetValue = if (isSelected) accent else cs.surfaceContainerHighest,
-        animationSpec = MotionSpecs.quickSpring(), label = "unitPillBg"
+        animationSpec = MotionSpecs.contentTween(), label = "unitPillBg"
     )
     val textColor by animateColorAsState(
         targetValue = if (isSelected) Color.White else cs.onSurface,
-        animationSpec = MotionSpecs.quickSpring(), label = "unitPillText"
+        animationSpec = MotionSpecs.contentTween(), label = "unitPillText"
     )
 
     Box(
         modifier
-            .height(42.dp)
+            .height(44.dp)
             .clip(CircleShape)
             .background(bgColor)
             .clickable(enabled = enabled, role = Role.Button, onClick = { onSelected(option) })
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -326,7 +450,8 @@ private fun UnitPill(option: MaterialUnit, isSelected: Boolean, enabled: Boolean
             color = textColor,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
             style = MaterialTheme.typography.labelLarge,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            maxLines = 1
         )
     }
 }

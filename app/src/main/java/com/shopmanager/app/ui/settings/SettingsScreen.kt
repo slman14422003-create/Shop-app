@@ -1,6 +1,5 @@
 package com.shopmanager.app.ui.settings
 
-import com.shopmanager.app.ui.common.navStagger
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarBackButton
 import com.shopmanager.app.ui.common.TopBarAction
@@ -529,7 +528,6 @@ fun SettingsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .navStagger(1)
                 .padding(padding),
             contentPadding = PaddingValues(start = ScreenGap, end = ScreenGap, top = AppSpace6, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)

@@ -1,6 +1,5 @@
 package com.shopmanager.app.ui.materials
 
-import com.shopmanager.app.ui.common.navStagger
 import com.shopmanager.app.data.materials.displayUnit
 import com.shopmanager.app.data.materials.display
 import com.shopmanager.app.ui.common.AppTopBar
@@ -73,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shopmanager.app.data.materials.MaterialCatalogItem
 import com.shopmanager.app.data.materials.MaterialUnit
+import com.shopmanager.app.data.materials.takesQuantity
 import com.shopmanager.app.data.materials.MissingFinderStore
 import com.shopmanager.app.data.materials.PendingMaterial
 import com.shopmanager.app.data.performance.LocalPerformanceTier
@@ -157,7 +157,7 @@ fun MissingFinderScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
             )
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().navStagger(1).padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
             if (ready && hasSuggestions && answers.isEmpty() && index == 0 && !finishedEarly) {
                 ModeRow(
                     onlySuggested = onlySuggested,
@@ -487,7 +487,7 @@ private fun ItemStep(
             }
 
             if (!asking) {
-                val showCount = unit == MaterialUnit.KG || unit == MaterialUnit.NONE
+                val showCount = unit.takesQuantity
                 if (showCount) {
                 Spacer(Modifier.height(16.dp))
                 QuantityStepper(
@@ -521,7 +521,7 @@ private fun ItemStep(
                 AppSectionTitle("الوحدة", Modifier.padding(top = 16.dp, bottom = 8.dp))
                 UnitPicker(selected = unit, onSelected = {
                     unit = it
-                    if (it != MaterialUnit.KG && it != MaterialUnit.NONE) qty = 1
+                    if (!it.takesQuantity) qty = 1
                 })
                 if (showNote) {
                     AppTextField(
@@ -579,7 +579,7 @@ private fun ItemStep(
                         label = "تأكيد",
                         icon = Icons.Default.Check,
                         onClick = {
-                            onMissing(PendingMaterial(item.name, (if (unit == MaterialUnit.KG || unit == MaterialUnit.NONE) qty else 1).toDouble(), unit.label, notes.trim(), important))
+                            onMissing(PendingMaterial(item.name, (if (unit.takesQuantity) qty else 1).toDouble(), unit.label, notes.trim(), important))
                         },
                         modifier = Modifier.weight(1f)
                     )

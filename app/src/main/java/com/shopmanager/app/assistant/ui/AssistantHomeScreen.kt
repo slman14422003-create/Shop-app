@@ -162,12 +162,12 @@ fun AssistantHomeScreen(
             coroutineScope {
                 launch {
                     flashProgress.snapTo(1f)
-                    flashProgress.animateTo(0f, tween(900, easing = MotionSpecs.claudeEasing))
+                    flashProgress.animateTo(0f, tween(MotionSpecs.burstMs, easing = MotionSpecs.claudeEasing))
                 }
                 launch {
                     pulse.snapTo(1f)
-                    pulse.animateTo(1.04f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
-                    pulse.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
+                    pulse.animateTo(1.02f, tween(MotionSpecs.normalMs, easing = MotionSpecs.claudeEasing))
+                    pulse.animateTo(1f, tween(MotionSpecs.normalMs, easing = MotionSpecs.claudeEasing))
                 }
             }
         }

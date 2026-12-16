@@ -1,8 +1,9 @@
 package com.shopmanager.app.ui.common
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
@@ -77,8 +78,8 @@ fun AnchoredPopupMenu(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     offset: DpOffset = DpOffset.Zero,
-    enterMillis: Int = 150,
-    exitMillis: Int = 120,
+    enterMillis: Int = MotionSpecs.normalMs,
+    exitMillis: Int = MotionSpecs.fastMs,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val reduce = MotionSpecs.reduceMotion()
@@ -91,10 +92,10 @@ fun AnchoredPopupMenu(
         if (expanded) {
             visible = true
             if (reduce) progress.snapTo(1f)
-            else progress.animateTo(1f, tween(enterMillis, easing = FastOutSlowInEasing))
+            else progress.animateTo(1f, tween(enterMillis, easing = MotionSpecs.claudeEasing))
         } else if (visible) {
             if (reduce) progress.snapTo(0f)
-            else progress.animateTo(0f, tween(exitMillis, easing = FastOutLinearInEasing))
+            else progress.animateTo(0f, tween(exitMillis, easing = MotionSpecs.standardEasing))
             visible = false
         }
     }
@@ -119,7 +120,7 @@ fun AnchoredPopupMenu(
         Surface(
             modifier = modifier.graphicsLayer {
                 val p = progress.value
-                val s = 0.8f + 0.2f * p
+                val s = 0.92f + 0.08f * p
                 scaleX = s
                 scaleY = s
                 alpha = p
@@ -133,6 +134,8 @@ fun AnchoredPopupMenu(
                 Modifier
                     .widthIn(min = 200.dp)
                     .width(IntrinsicSize.Max)
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(vertical = 6.dp),
                 content = content
             )

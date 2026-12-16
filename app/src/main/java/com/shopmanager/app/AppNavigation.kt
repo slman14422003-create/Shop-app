@@ -1,25 +1,13 @@
 package com.shopmanager.app
 
 import androidx.compose.animation.AnimatedContentScope
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.foundation.background
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.Composable
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import com.shopmanager.app.data.performance.LocalPerformanceTier
-import com.shopmanager.app.data.performance.MotionSpecs
-import com.shopmanager.app.data.performance.allowsRichMotion
 
 /**
  * STABILITY FIX: a fast double-tap on a back arrow (or back arrow + system
@@ -54,9 +42,6 @@ internal fun androidx.navigation.NavController.safeNavigate(route: String) {
     if (state != null && state != androidx.lifecycle.Lifecycle.State.RESUMED) return
     lastNavRoute = route
     lastNavAt = now
-    if (route.startsWith("personDetail/")) {
-        com.shopmanager.app.ui.common.SharedPersonSelection.id = route.removePrefix("personDetail/")
-    }
     navigate(route)
 }
 
@@ -68,49 +53,11 @@ internal fun navigateTopLevel(navController: androidx.navigation.NavController, 
     }
 }
 
-/**
- * بديل لـ composable(): نفس السلوك، لكن تُرسم فوق المحتوى طبقة تعتيم خفيفة ([NavCoverScrim]) حين
- * تُغطّى هذه الشاشة بشاشة أخرى. هكذا تحصل الشاشة المتراجعة على عمق بصري أوضح (إضافة إلى
- * الانزلاق والتصغير) بلا alpha على الشجرة كلها.
- */
 internal fun NavGraphBuilder.screen(
     navController: NavController,
     route: String,
     arguments: List<NamedNavArgument> = emptyList(),
     content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit
 ) {
-    composable(route, arguments = arguments) { entry ->
-        Box(Modifier.fillMaxSize()) {
-            content(entry)
-            NavCoverScrim(entry, navController)
-        }
-    }
-}
-
-/**
- * تعتيم يصل إلى [MotionSpecs.navScrimAlpha] حين تكون هذه الشاشة ليست العليا في المكدس.
- * الدخول بمدة الدفع والخروج بمدة الرجوع، والقيمة تُقرأ داخل drawBehind فقط (بلا إعادة تركيب).
- * HIGH فقط؛ في LOW لا طبقة ولا حركة. لا يستهلك اللمس (الرسم فقط).
- */
-@Composable
-internal fun NavCoverScrim(entry: NavBackStackEntry, navController: NavController) {
-    if (!LocalPerformanceTier.current.allowsRichMotion || MotionSpecs.reduceMotion()) return
-    val top by navController.currentBackStackEntryAsState()
-    val covered = top != null && top?.id != entry.id
-    val pushMs = MotionSpecs.navPushMillis()
-    val popMs = MotionSpecs.navPopMillis()
-    val scrim = MaterialTheme.colorScheme.scrim
-    val scrimAlpha = animateFloatAsState(
-        targetValue = if (covered) MotionSpecs.navScrimAlpha else 0f,
-        animationSpec = tween(if (covered) pushMs else popMs, easing = MotionSpecs.navEasing),
-        label = "navCoverScrim"
-    )
-    // طبقة رسم مستقلة: تغيير alpha خاصية طبقة فقط، فلا تُعاد تسجيل رسم الشاشة كلها كل إطار
-    // (drawBehind على عقدة بلا طبقة كان يُبطل رسم طبقة الشاشة بأكملها أثناء الانتقال).
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = scrimAlpha.value }
-            .background(scrim)
-    )
+    composable(route, arguments = arguments) { entry -> content(entry) }
 }

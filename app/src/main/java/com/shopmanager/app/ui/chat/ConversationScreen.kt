@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.chat
 
+import com.shopmanager.app.data.performance.MotionSpecs
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -282,7 +283,7 @@ fun ConversationScreen(
     LaunchedEffect(Unit) { entered = true }
     val contentAlpha = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(220),
+        animationSpec = androidx.compose.animation.core.tween(MotionSpecs.normalMs, easing = MotionSpecs.claudeEasing),
         label = "chatContentEnter"
     )
 

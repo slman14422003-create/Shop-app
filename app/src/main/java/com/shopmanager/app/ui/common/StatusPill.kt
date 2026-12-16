@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.common
 
+import com.shopmanager.app.data.performance.MotionSpecs
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -250,7 +251,7 @@ private fun PillSession(msg: FlashMessage, reduce: Boolean) {
     val latestMsg by rememberUpdatedState(msg)
 
     LaunchedEffect(Unit) {
-        if (!reduce) { delay(280); flash.animateTo(0f, tween(900)) }
+        if (!reduce) { delay(MotionSpecs.overlayMs.toLong()); flash.animateTo(0f, tween(MotionSpecs.burstMs, easing = MotionSpecs.claudeEasing)) }
     }
 
     LaunchedEffect(msg.id) {
@@ -454,9 +455,9 @@ private fun TrashToCheck(tint: Color, danger: Color, size: Dp, animate: Boolean)
     var done by remember { mutableStateOf(!animate) }
     LaunchedEffect(Unit) {
         if (!animate) return@LaunchedEffect
-        delay(220)
-        for (target in listOf(-16f, 14f, -9f, 5f, 0f)) rot.animateTo(target, tween(70))
-        delay(120)
+        delay(MotionSpecs.normalMs.toLong())
+        for (target in listOf(-16f, 14f, -9f, 5f, 0f)) rot.animateTo(target, tween(MotionSpecs.fastMs / 2, easing = MotionSpecs.standardEasing))
+        delay(MotionSpecs.fastMs.toLong())
         done = true
     }
     if (!done) {

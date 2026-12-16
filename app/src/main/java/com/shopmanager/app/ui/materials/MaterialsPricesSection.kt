@@ -64,6 +64,7 @@ import com.shopmanager.app.data.materials.MaterialCatalogItem
 import com.shopmanager.app.data.materials.PriceChange
 import com.shopmanager.app.data.materials.PriceHistoryStore
 import com.shopmanager.app.data.materials.linePrice
+import com.shopmanager.app.data.materials.isPackaging
 import com.shopmanager.app.data.materials.priceOf
 import com.shopmanager.app.data.materials.quantityLabel
 import com.shopmanager.app.data.performance.MotionSpecs
@@ -1276,10 +1277,11 @@ internal fun PriceRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (shortageRows.isNotEmpty()) {
-                    val qty = shortageRows.joinToString(" + ") { it.quantityLabel() }
+                val weighedRows = shortageRows.filter { !com.shopmanager.app.data.materials.MaterialUnit.fromLabel(it.unit).isPackaging }
+                if (weighedRows.isNotEmpty()) {
+                    val qty = weighedRows.joinToString(" + ") { it.quantityLabel() }
                     val total = if (effective == null) null
-                    else shortageRows.sumOf { it.linePrice(effective) ?: 0.0 }
+                    else weighedRows.sumOf { it.linePrice(effective) ?: 0.0 }
                     Text(
                         if (total == null) "$qty — بدون سعر" else "$qty = ${Formatters.number(total)} $currency",
                         style = MaterialTheme.typography.labelMedium,

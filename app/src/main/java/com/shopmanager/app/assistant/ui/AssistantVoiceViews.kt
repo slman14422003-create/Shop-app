@@ -1,5 +1,7 @@
 package com.shopmanager.app.assistant.ui
 
+import com.shopmanager.app.ui.common.GlassAlertDialog
+import com.shopmanager.app.ui.common.AnchoredPopupMenu
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -128,7 +130,7 @@ private fun PreviewBar(assistant: AssistantViewModel, p: RankedSpeech, onTypeIns
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.clickable(enabled = weak) { menuFor = i }
                         )
-                        DropdownMenu(expanded = menuFor == i, onDismissRequest = { menuFor = null }) {
+                        AnchoredPopupMenu(expanded = menuFor == i, onDismissRequest = { menuFor = null }) {
                             val alts = p.weak.firstOrNull { it.index == i }?.alternatives.orEmpty()
                             if (alts.isEmpty()) DropdownMenuItem(text = { Text("لا بدائل") }, onClick = { menuFor = null })
                             alts.forEach { a -> DropdownMenuItem(text = { Text(a) }, onClick = { menuFor = null; assistant.applyWeakAlternative(i, a) }) }
@@ -190,7 +192,7 @@ fun LineEditorDialog(
     var name by remember(index) { mutableStateOf(lines.getOrNull(index)?.name ?: "") }
     var qty by remember(index) { mutableStateOf(lines.getOrNull(index)?.quantity?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "") }
     var unit by remember(index) { mutableStateOf(lines.getOrNull(index)?.unit ?: "") }
-    AlertDialog(
+    GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("تعديل") },
         text = {

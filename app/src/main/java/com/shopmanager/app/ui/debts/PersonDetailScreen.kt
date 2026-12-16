@@ -1,6 +1,5 @@
 package com.shopmanager.app.ui.debts
 
-import com.shopmanager.app.ui.common.navStagger
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarAvatar
 import com.shopmanager.app.ui.common.AppTopBarBackButton
@@ -109,7 +108,6 @@ import com.shopmanager.app.ui.common.AppActionPill
 import androidx.compose.material.icons.filled.Close
 import com.shopmanager.app.data.performance.listItemEntrance
 import com.shopmanager.app.ui.common.AnimatedAmount
-import com.shopmanager.app.ui.common.personSharedBounds
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -227,9 +225,8 @@ fun PersonDetailScreen(
             AppTopBar(
                 title = person.name,
                 subtitle = if (total > 0) "${nf.format(total)} $currency \u00B7 ${statusLine(status)}" else statusLine(status),
-                titleModifier = Modifier.personSharedBounds(person.id, "name"),
                 scroll = topBarScroll,
-                avatar = { AppTopBarAvatar(person.name, Modifier.personSharedBounds(person.id, "avatar")) },
+                avatar = { AppTopBarAvatar(person.name) },
                 navigation = { AppTopBarBackButton(onBack) },
                 menu = listOf(
                     TopBarMenuItem(
@@ -301,7 +298,7 @@ fun PersonDetailScreen(
         }
     ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().navStagger(1).padding(padding),
+            Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = AppScreenPadding, end = AppScreenPadding, top = AppSpace6, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(AppGroupGap)
         ) {

@@ -11,11 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
-import androidx.compose.animation.BoundsTransform
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -237,34 +233,13 @@ fun SkeletonCrossfade(
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
-val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
-
-val LocalNavAnimatedScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
-
-/** العميل الذي فُتحت شاشته أخيراً؛ يُضبط في [safeNavigate] قبل الانتقال (انظر personSharedBounds). */
-object SharedPersonSelection {
-    var id: String? by androidx.compose.runtime.mutableStateOf(null)
-}
-
-/** عنصر مشترك (الاسم أو الصورة) بين صف العميل وشاشة تفاصيله. LOW و reduceMotion: بلا انتقال مشترك. */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.personSharedBounds(personId: String, part: String): Modifier {
-    if (!LocalPerformanceTier.current.allowsRichMotion || MotionSpecs.reduceMotion()) return this
-    // العنصر المشترك فقط للعميل الذي فُتحت شاشته: كل صف في القائمة كان يحمل عنصرين مشتركين
-    // (تتبّع حدود + قياس مزدوج داخل LookaheadScope) فيثقل التمرير والتركيب. derivedStateOf يعيد
-    // تركيب الصفين المعنيين فقط عند تغيّر الاختيار، لا كل القائمة.
-    val active by remember(personId) { androidx.compose.runtime.derivedStateOf { SharedPersonSelection.id == personId } }
-    if (!active) return this
-    val shared = LocalSharedTransitionScope.current ?: return this
-    val visibility = LocalNavAnimatedScope.current ?: return this
-    val duration = MotionSpecs.navPushMillis()
-    return with(shared) {
-        this@personSharedBounds.sharedBounds(
-            sharedContentState = rememberSharedContentState(key = "person_${part}_$personId"),
-            animatedVisibilityScope = visibility,
-            boundsTransform = BoundsTransform { _, _ -> tween(duration, easing = MotionSpecs.navEasing) }
-        )
+fun Modifier.dialogFadeIn(): Modifier {
+    val fade = remember { Animatable(0f) }
+    val spec = MotionSpecs.contentTween<Float>()
+    LaunchedEffect(Unit) { fade.animateTo(1f, spec) }
+    return this.graphicsLayer {
+        alpha = fade.value
+        compositingStrategy = CompositingStrategy.ModulateAlpha
     }
 }

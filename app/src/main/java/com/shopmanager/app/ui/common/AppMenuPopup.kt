@@ -104,7 +104,7 @@ fun AppMenuPopup(
                 .width(264.dp)
                 .graphicsLayer {
                     val p = progress.value
-                    val from = if (rich) 0.5f else 0.9f
+                    val from = if (rich) 0.8f else 0.92f
                     val s = from + (1f - from) * p
                     scaleX = s
                     scaleY = s

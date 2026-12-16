@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.chat
 
+import com.shopmanager.app.ui.common.dialogFadeIn
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.AppTopBarBackButton
 import com.shopmanager.app.ui.common.AppTopBarIconSize
@@ -235,7 +236,7 @@ fun ChatImageViewer(m: ChatMessage, onDismiss: () -> Unit) {
     var ox by remember { mutableFloatStateOf(0f) }
     var oy by remember { mutableFloatStateOf(0f) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color.Black).dialogFadeIn(), contentAlignment = Alignment.Center) {
             val b = bmp
             if (b != null) {
                 Image(

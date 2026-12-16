@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.data.performance.MotionSpecs
 import com.shopmanager.app.data.materials.display
 import com.shopmanager.app.ui.common.AppTopBar
 import com.shopmanager.app.ui.common.TopBarAction
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shopmanager.app.data.materials.MaterialCatalogItem
 import com.shopmanager.app.data.materials.MaterialUnit
+import com.shopmanager.app.data.materials.takesQuantity
 import com.shopmanager.app.data.performance.listItemEntrance
 import com.shopmanager.app.ui.common.AppCapsuleSearchField
 import com.shopmanager.app.ui.common.AppChip
@@ -449,6 +451,8 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
             initialQuantity = learned?.first ?: 1,
             initialUnit = learned?.second ?: MaterialUnit.KG,
             isSaving = isAddingMaterial,
+            prices = shortageState.prices,
+            onSaveUnitPrice = { n, u, p -> viewModel.setUnitPrice(n, u, p) },
             onDismiss = { if (!isAddingMaterial) pickedItem = null },
             onSave = { quantity, unit, notes, level ->
                 isAddingMaterial = true
@@ -964,7 +968,7 @@ private fun GroupHeaderCard(
     val shape = RoundedCornerShape(16.dp)
     val ungrouped = name.isEmpty()
     val accent = remember(name) { if (ungrouped) Color(0xFF8A8A8A) else avatarColorFor(name) }
-    val rotation by animateFloatAsState(targetValue = if (expanded) 0f else 90f, label = "groupChevron")
+    val rotation by animateFloatAsState(targetValue = if (expanded) 0f else 90f, animationSpec = MotionSpecs.contentTween(), label = "groupChevron")
     // نفس شكل عنوان المجموعة في قائمة النواقص (بلا بطاقة ثقيلة) مع سهم الطيّ.
     Surface(
         shape = shape,
@@ -1165,22 +1169,19 @@ private fun QuantityEntryDialog(
     initialQuantity: Int = 1,
     initialUnit: MaterialUnit = MaterialUnit.KG,
     isSaving: Boolean = false,
+    prices: Map<String, Double> = emptyMap(),
+    onSaveUnitPrice: (name: String, unit: String, price: Double) -> Unit = { _, _, _ -> },
     onDismiss: () -> Unit,
     onSave: (quantity: Double, unit: String, notes: String, level: Int) -> Unit
 ) {
-    // FIX: same free-typed-decimal issue as MaterialEditDialog (see its
-    // comment) - this is the dialog actually used every time a new
-    // shortage is added from the catalog, so it needed the identical fix:
-    // a whole-number stepper instead of a text field that could take
-    // "1.5" for a كيلو entry, plus the two new نص كيلو / ربع كيلو units.
     var quantity by remember { mutableStateOf(initialQuantity) }
     var unit by remember { mutableStateOf(initialUnit) }
     var notes by remember { mutableStateOf("") }
     var level by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
-
-    val showStepper = unit == MaterialUnit.KG || unit == MaterialUnit.NONE
+    var unitPriceText by remember { mutableStateOf<String?>(null) }
     var showNote by remember { mutableStateOf(false) }
+
     com.shopmanager.app.ui.common.AppFormSheet(
         title = materialName,
         subtitle = when (level) { 2 -> "مادة هامة جداً"; 1 -> "مادة هامة"; else -> "إضافة إلى النواقص" },
@@ -1193,39 +1194,32 @@ private fun QuantityEntryDialog(
                 error = "أدخل كمية صحيحة"
             } else {
                 error = null
-                onSave((if (showStepper) quantity else 1).toDouble(), unit.label, notes.trim(), level)
+                commitUnitPrice(materialName.trim(), unit, unitPriceText, prices, onSaveUnitPrice)
+                onSave((if (unit.takesQuantity) quantity else 1).toDouble(), unit.label, notes.trim(), level)
             }
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (showStepper) {
-                QuantityStepper(
-                    value = quantity,
-                    unitLabel = unit.display,
-                    enabled = !isSaving,
-                    onValueChange = { quantity = it.coerceAtLeast(1) }
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppSectionTitle("الوحدة")
-                UnitPicker(selected = unit, enabled = !isSaving, onSelected = {
-                    unit = it
-                    if (it != MaterialUnit.KG && it != MaterialUnit.NONE) quantity = 1
-                })
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppSectionTitle("الأهمية")
-                com.shopmanager.app.ui.common.PrioritySelector(level = level, onLevelChange = { level = it }, enabled = !isSaving)
-            }
-            NoteField(notes = notes, onChange = { notes = it }, expanded = showNote, onExpand = { showNote = true }, enabled = !isSaving)
-            error?.let {
-                Text(
-                    it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(start = 8.dp)
-                )
-            }
-        }
+        ShortageFormFields(
+            name = materialName,
+            quantity = quantity,
+            previewQuantity = if (unit.takesQuantity) quantity else 1,
+            onQuantity = { quantity = it },
+            unit = unit,
+            onUnit = {
+                unit = it
+                if (!it.takesQuantity) quantity = 1
+            },
+            level = level,
+            onLevel = { level = it },
+            notes = notes,
+            onNotes = { notes = it },
+            showNote = showNote,
+            onShowNote = { showNote = true },
+            prices = prices,
+            unitPriceText = unitPriceText,
+            onUnitPriceText = { unitPriceText = it },
+            enabled = !isSaving,
+            error = error
+        )
     }
 }

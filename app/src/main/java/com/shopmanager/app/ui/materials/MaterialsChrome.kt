@@ -1,5 +1,6 @@
 package com.shopmanager.app.ui.materials
 
+import com.shopmanager.app.data.performance.MotionSpecs
 import com.shopmanager.app.data.materials.MaterialOrdering
 import com.shopmanager.app.util.UnitNames
 import com.shopmanager.app.ui.common.AppMinTouchTarget
@@ -103,6 +104,8 @@ internal fun MaterialsSummaryCard(
         buildList {
             if (weights.kilos > 0.0) add(weights.kilos to "كيلو")
             if (weights.okes > 0.0) add(weights.okes to UnitNames.DISPLAY_OKE)
+            if (weights.cards > 0.0) add(weights.cards to "كرت")
+            if (weights.packs > 0.0) add(weights.packs to "بكج")
             if (weights.pieces > 0.0) add(weights.pieces to "بالعدد")
         }
     }
@@ -115,6 +118,8 @@ internal fun MaterialsSummaryCard(
             if (overallPrices.total > 0.0) add("${Formatters.number(overallPrices.total)} $currency")
             if (overallWeights.kilos > 0.0) add("${Formatters.number(overallWeights.kilos)} كيلو")
             if (overallWeights.okes > 0.0) add("${Formatters.number(overallWeights.okes)} ${UnitNames.DISPLAY_OKE}")
+            if (overallWeights.cards > 0.0) add("${Formatters.number(overallWeights.cards)} كرت")
+            if (overallWeights.packs > 0.0) add("${Formatters.number(overallWeights.packs)} بكج")
             if (overallWeights.pieces > 0.0) add("${Formatters.number(overallWeights.pieces)} بالعدد")
         }
     }
@@ -308,7 +313,7 @@ private fun MaterialsChip(
     val cs = MaterialTheme.colorScheme
     val bg by animateColorAsState(
         targetValue = if (selected) appAccent() else cs.surfaceContainerHigh,
-        label = "chipBg"
+        animationSpec = MotionSpecs.contentTween(), label = "chipBg"
     )
     val fg = if (selected) appOnAccent() else cs.onSurface
     Row(
@@ -352,11 +357,11 @@ internal fun MaterialsTabButton(
     val cs = MaterialTheme.colorScheme
     val bg by androidx.compose.animation.animateColorAsState(
         targetValue = if (selected) cs.onSurface else androidx.compose.ui.graphics.Color.Transparent,
-        label = "tabBg"
+        animationSpec = MotionSpecs.contentTween(), label = "tabBg"
     )
     val fg by androidx.compose.animation.animateColorAsState(
         targetValue = if (selected) cs.surface else cs.onSurfaceVariant,
-        label = "tabFg"
+        animationSpec = MotionSpecs.contentTween(), label = "tabFg"
     )
     Row(
         modifier
