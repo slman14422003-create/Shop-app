@@ -393,3 +393,45 @@ internal fun MaterialsTabButton(
         )
     }
 }
+
+
+/**
+ * مفتاح التنقل الرئيسي الواضح بين «النواقص» و«الأسعار» (بدل أيقونة غامضة في الشريط العلوي).
+ * [selected]: 0 = النواقص، 1 = الأسعار.
+ */
+@Composable
+internal fun MaterialsMainSwitch(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = AppScreenPadding, vertical = AppSpaceXs)
+            .clip(CircleShape)
+            .background(cs.surfaceContainerHigh)
+            .padding(AppSpaceXs),
+        horizontalArrangement = Arrangement.spacedBy(AppSpaceXs)
+    ) {
+        MaterialsTabButton(
+            label = "النواقص",
+            selected = selected == 0,
+            leadingStar = false,
+            starTint = Color.Unspecified,
+            onClick = { onSelect(0) },
+            modifier = Modifier.weight(1f),
+            height = 36.dp
+        )
+        MaterialsTabButton(
+            label = "الأسعار",
+            selected = selected == 1,
+            leadingStar = false,
+            starTint = Color.Unspecified,
+            onClick = { onSelect(1) },
+            modifier = Modifier.weight(1f),
+            height = 36.dp
+        )
+    }
+}

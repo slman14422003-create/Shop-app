@@ -46,18 +46,9 @@ import com.shopmanager.app.data.performance.MotionSpecs
 fun MaterialsScreen(
     viewModel: MaterialsViewModel = viewModel(),
     onAddNew: () -> Unit = {},
-    // "دمج زر حفظ الأسعار مع الشريط السفلي": these four let MainActivity
-    // show/drive a "حفظ الأسعار" action beside the floating nav pill
-    // (FloatingBottomNav's `secondaryAction`, opposite side from the
-    // existing "+" — see MainActivity) instead of this screen drawing its
-    // own full-width save button. Same request/handled pattern already
-    // used for "عميل جديد" (see DebtsScreen's addPersonRequested): tapping
-    // the pill's button just raises `savePricesRequested`, this screen
-    // watches it and performs the actual save, then reports it handled.
+    // الأسعار تُحفظ تلقائياً (بلا زر): انظر autoSavePrices أدناه. onPricesTabActiveChanged
+    // يبقى فقط لتسجيل استخدام تبويب الأسعار.
     onPricesTabActiveChanged: (Boolean) -> Unit = {},
-    onPricesChangedCountChanged: (Int) -> Unit = {},
-    savePricesRequested: Boolean = false,
-    onSavePricesRequestHandled: () -> Unit = {},
     // BUG FIXED ("ترابط بين الديون والملاحظات" كان يغطي الأشخاص فقط): see
     // MainActivity's pendingMaterialHighlight and NotesScreen's onOpenLink —
     // a material-linked note now hands its linked material's name through
@@ -167,7 +158,6 @@ fun MaterialsScreen(
     }
     val latestPrices by rememberUpdatedState(state.prices)
     val latestValid by rememberUpdatedState(validNames)
-    val latestOnChangedCount by rememberUpdatedState(onPricesChangedCountChanged)
     var changedPricesCount by remember { mutableStateOf(0) }
     val savePricesNow: () -> Unit = {
         val toSave = draft.changed(latestPrices, latestValid)
@@ -177,13 +167,20 @@ fun MaterialsScreen(
             draft.clear(toSave.keys)
         }
     }
+    val latestSave by rememberUpdatedState(savePricesNow)
     LaunchedEffect(draft) {
         snapshotFlow { draft.changed(latestPrices, latestValid).size }
             .distinctUntilChanged()
-            .collect {
-                changedPricesCount = it
-                latestOnChangedCount(it)
+            .collect { changedPricesCount = it }
+    }
+    // حفظ تلقائي: بعد توقف الكتابة وإغلاق الحقل (أو بعد مهلة أطول إن بقي الحقل مفتوحاً).
+    LaunchedEffect(draft) {
+        snapshotFlow { draft.changed(latestPrices, latestValid) to draft.focused.value }
+            .distinctUntilChanged()
+            .debounce { (changes, focusedKey) ->
+                if (changes.isEmpty()) 0L else if (focusedKey == null) 700L else 2_500L
             }
+            .collect { (changes, _) -> if (changes.isNotEmpty()) latestSave() }
     }
     LaunchedEffect(draft) {
         snapshotFlow { draft.encode() }
@@ -191,15 +188,22 @@ fun MaterialsScreen(
             .debounce(400)
             .collect { draft.persist(it) }
     }
-    DisposableEffect(draft) {
-        onDispose { draft.persist(draft.encode()) }
-    }
-    LaunchedEffect(tab) { onPricesTabActiveChanged(tab == 1) }
-    LaunchedEffect(savePricesRequested) {
-        if (savePricesRequested) {
-            savePricesNow()
-            onSavePricesRequestHandled()
+    // لا يضيع أي تعديل: حفظ فوري عند مغادرة الشاشة أو إخفاء التطبيق أو تبديل التبويب.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(draft, lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) latestSave()
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            latestSave()
+            draft.persist(draft.encode())
+        }
+    }
+    LaunchedEffect(tab) {
+        onPricesTabActiveChanged(tab == 1)
+        if (tab != 1) latestSave()
     }
 
     val topBarScroll = rememberAppTopBarScroll()
@@ -216,6 +220,7 @@ fun MaterialsScreen(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
         snackbarHost = { GlassSnackbarHost(snackbarHost) },
         topBar = {
+            Column {
             MaterialsHeader(
                 tab = tab,
                 onTogglePrices = { tab = if (tab == 1) 0 else 1 },
@@ -229,6 +234,8 @@ fun MaterialsScreen(
                 onShowPriceList = { showPriceList = true },
                 scroll = topBarScroll
             )
+            MaterialsMainSwitch(selected = tab, onSelect = { tab = it })
+            }
         }
         // REDESIGN: no `floatingActionButton` slot here anymore — "مادة
         // جديدة" now lives beside the floating nav pill (see

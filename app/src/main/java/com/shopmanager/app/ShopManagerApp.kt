@@ -163,20 +163,11 @@ internal fun ShopManagerApp(
     // Same request/handled pattern as addPersonRequested just above, for
     // the ملاحظات هامة tab's own "+" quick action.
     var addNoteRequested by remember { mutableStateOf(false) }
-    // "دمج زر حفظ الأسعار مع الشريط السفلي": mirrors addPersonRequested's
-    // own request/handled pattern just above, but for the الأسعار tab's
-    // save action instead — see MaterialsScreen's matching parameters for
-    // the full explanation. `materialsPricesTabActive` and
-    // `pricesChangedCount` are reported live by MaterialsScreen (it owns
-    // the tab state and the in-progress price edits) so the secondary
-    // pill button below only appears, and only shows a changed-count
-    // description, while that specific tab is actually on screen.
+    // الأسعار تُحفظ تلقائياً داخل MaterialsScreen؛ هذا المتغيّر فقط لتسجيل استخدام تبويب الأسعار.
     var materialsPricesTabActive by remember { mutableStateOf(false) }
     LaunchedEffect(materialsPricesTabActive) {
         if (materialsPricesTabActive) materialsViewModel.recordUsage(com.shopmanager.app.data.learning.UsageArea.PRICES)
     }
-    var pricesChangedCount by remember { mutableStateOf(0) }
-    var savePricesRequested by remember { mutableStateOf(false) }
     // BUG FIXED ("ترابط بين الديون والملاحظات" كان يغطي الأشخاص فقط):
     // tapping a material-linked note used to only switch to the Materials
     // tab in general (see the old onOpenMaterials below) — nothing pointed
@@ -432,9 +423,7 @@ internal fun ShopManagerApp(
             quickAddRequest = QuickAddRequest(QuickAddMode.DEBT)
         }
         PAGE_MATERIALS ->
-            if (materialsPricesTabActive && pricesChangedCount > 0)
-                QuickAction(androidx.compose.material.icons.Icons.Filled.Check, "حفظ الأسعار") { savePricesRequested = true }
-            else QuickAction(androidx.compose.material.icons.Icons.Filled.Add, "مادة جديدة") {
+            QuickAction(androidx.compose.material.icons.Icons.Filled.Add, "مادة جديدة") {
                 navController.safeNavigate(ROUTE_MATERIAL_CATALOG)
             }
         else -> null
@@ -678,9 +667,6 @@ internal fun ShopManagerApp(
                             viewModel = materialsViewModel,
                             onAddNew = { navController.safeNavigate(ROUTE_MATERIAL_CATALOG) },
                             onPricesTabActiveChanged = { materialsPricesTabActive = it },
-                            onPricesChangedCountChanged = { pricesChangedCount = it },
-                            savePricesRequested = savePricesRequested,
-                            onSavePricesRequestHandled = { savePricesRequested = false },
                             initialSearchQuery = pendingMaterialHighlight,
                             onInitialSearchConsumed = { pendingMaterialHighlight = null },
                             onOpenDrawer = { menuOpen = true }

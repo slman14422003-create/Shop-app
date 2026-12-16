@@ -123,13 +123,6 @@ internal fun MaterialsHeader(
             ),
             maxIcons = 4,
             actions = listOfNotNull(
-                if (tab == 0) TopBarAction(
-                    Icons.Default.Sell,
-                    "الأسعار",
-                    onTogglePrices,
-                    badge = if (pricesChangedCount > 0) pricesChangedCount else null
-                )
-                else TopBarAction(Icons.Default.Inventory2, "المواد", onTogglePrices),
                 TopBarAction(Icons.Rounded.Share, "مشاركة", onShare),
                 if (tab == 1) TopBarAction(Icons.Default.PriceChange, "قائمة الأسعار", onShowPriceList) else null
             )
@@ -584,6 +577,11 @@ internal fun SwipeableMaterialRow(
             delay(1_500)
             state.reset()
         }
+    }
+    // التراجع عن الحذف: إذا عادت المادة (نسخة جديدة بعد الاستعادة) والصف ما زال مزاحاً
+    // خارج الشاشة بحالة السحب القديمة، نعيده فوراً حتى لا تبدو المادة «مختفية».
+    LaunchedEffect(material.id, material.updatedAt) {
+        if (state.currentValue != SwipeToDismissBoxValue.Settled) state.snapTo(SwipeToDismissBoxValue.Settled)
     }
     SwipeToDismissBox(
         state = state,

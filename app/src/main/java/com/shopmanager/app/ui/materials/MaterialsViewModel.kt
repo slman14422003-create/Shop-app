@@ -46,6 +46,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 
@@ -508,14 +509,19 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
      * يستطيع [restoreMaterials] إرجاعها بالضبط. الاستدعاء يعمل في viewModelScope فلا يتوقف
      * إذا غادرت الشاشة؛ [onDone] تُستدعى بنجاح الحذف ليعرض المستدعي زر "تراجع".
      */
+    // تسلسل الحذف والتراجع: حتى لا تصل كتابة حذف متأخرة بعد كتابة الاستعادة فتمسح المادة المعادة.
+    private val deleteRestoreLock = kotlinx.coroutines.sync.Mutex()
+
     fun deleteMaterials(items: List<Material>, onDone: (Boolean) -> Unit = {}) {
         val removed = items.filter { it.id.isNotBlank() }.distinctBy { it.id }
         if (removed.isEmpty()) { onDone(false); return }
         val ids = removed.map { it.id }
         viewModelScope.launch {
             try {
-                markDeletedHere(ids)
-                if (ids.size == 1) repo.deleteMaterial(ids[0]) else repo.deleteMaterials(ids)
+                deleteRestoreLock.withLock {
+                    markDeletedHere(ids)
+                    if (ids.size == 1) repo.deleteMaterial(ids[0]) else repo.deleteMaterials(ids)
+                }
                 InstantBackupWorker.requestNow(getApplication())
                 onDone(true)
             } catch (e: Exception) {
@@ -533,8 +539,11 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         if (back.isEmpty()) return
         viewModelScope.launch {
             try {
-                back.forEach { markWrittenHere(it.id, it.name, it.quantity, it.unit) }
-                repo.restoreMaterials(back)
+                deleteRestoreLock.withLock {
+                    back.forEach { markWrittenHere(it.id, it.name, it.quantity, it.unit) }
+                    // الاستعادة بنفس المعرّف مع ختم زمني جديد حتى لا تُعتبر نسخة أقدم من الحذف.
+                    repo.restoreMaterials(back.map { it.copy(updatedAt = System.currentTimeMillis()) })
+                }
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e

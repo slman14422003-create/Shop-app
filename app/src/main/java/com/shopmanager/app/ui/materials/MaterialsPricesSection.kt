@@ -417,6 +417,14 @@ internal fun PricesList(
         result
     }
     val visibleNames = remember(sections) { sections.flatMap { s -> s.items.map { it.name.trim() } } }
+    val (clearedAt, setClearedAt) = rememberChangedClearedAt()
+    val changedItems = remember(history, catalogItems, materials, clearedAt) {
+        val valid = HashSet<String>().apply {
+            catalogItems.forEach { add(it.name.trim()) }
+            materials.forEach { add(it.name.trim()) }
+        }
+        buildChangedPriceItems(history, valid, clearedAt)
+    }
     val inlineProfit = subTab == 1 && mask and F_NOPERCENT != 0
     val pctRequesters = remember { HashMap<String, FocusRequester>() }
     val requesterFor: (String) -> FocusRequester = { n -> pctRequesters.getOrPut(n.trim()) { FocusRequester() } }
@@ -513,6 +521,16 @@ internal fun PricesList(
                         )
                     }
                 }
+                if (subTab == 1 && !searching && changedItems.isNotEmpty()) {
+                    item(key = "changedSection") {
+                        ChangedPricesSection(
+                            items = changedItems,
+                            currency = currency,
+                            onClear = { setClearedAt(System.currentTimeMillis()) },
+                            modifier = Modifier.padding(bottom = AppSpaceSm)
+                        )
+                    }
+                }
                 if (sections.isEmpty()) {
                     item(key = "empty") {
                         Box(
@@ -557,7 +575,8 @@ internal fun PricesList(
                         inlineProfit = inlineProfit && !selecting,
                         onSetProfit = onSetProfit,
                         requesterFor = requesterFor,
-                        visibleNames = visibleNames
+                        visibleNames = visibleNames,
+                        showShortageLine = subTab == 0
                     )
                 }
             }
@@ -599,36 +618,31 @@ private fun PricesSubTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpaceSm)) {
+        SubTabChip("كل الأسعار ($allCount)", selected == 1) { onSelect(1) }
+        SubTabChip("الناقصة ($missingCount)", selected == 0) { onSelect(0) }
+    }
+}
+
+@Composable
+private fun SubTabChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val labelStyle = MaterialTheme.typography.labelMedium
-    Row(
-        modifier
-            .fillMaxWidth()
+    val bg by animateColorAsState(
+        if (selected) cs.onSurface else cs.surfaceContainerHigh,
+        MotionSpecs.contentTween<Color>(),
+        label = "subTabBg"
+    )
+    val fg = if (selected) cs.surface else cs.onSurface
+    Box(
+        Modifier
+            .height(36.dp)
             .clip(CircleShape)
-            .background(cs.surfaceContainerHigh)
-            .padding(AppSpaceXs),
-        horizontalArrangement = Arrangement.spacedBy(AppSpaceXs)
+            .background(bg)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = AppSpaceLg),
+        contentAlignment = Alignment.Center
     ) {
-        MaterialsTabButton(
-            label = "الناقصة ($missingCount)",
-            selected = selected == 0,
-            leadingStar = false,
-            starTint = Color.Unspecified,
-            onClick = { onSelect(0) },
-            modifier = Modifier.weight(1f),
-            height = 32.dp,
-            labelStyle = labelStyle
-        )
-        MaterialsTabButton(
-            label = "كل الأسعار ($allCount)",
-            selected = selected == 1,
-            leadingStar = false,
-            starTint = Color.Unspecified,
-            onClick = { onSelect(1) },
-            modifier = Modifier.weight(1f),
-            height = 32.dp,
-            labelStyle = labelStyle
-        )
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
     }
 }
 
@@ -700,8 +714,6 @@ private fun PricesSummaryLine(
             PricesStats(priced, catalogItems.size, value)
         }
     }
-    val target = if (stats.total == 0) 0f else stats.priced.toFloat() / stats.total
-    val fraction by animateFloatAsState(target, MotionSpecs.contentTween<Float>(), label = "pricesProgress")
     var hintOpen by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().padding(horizontal = AppSpaceXs)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -710,7 +722,7 @@ private fun PricesSummaryLine(
                     "قيمة النواقص ${Formatters.number(stats.value)} $currency",
                 style = MaterialTheme.typography.labelMedium,
                 color = cs.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
@@ -741,24 +753,6 @@ private fun PricesSummaryLine(
                 }
             }
         }
-        if (stats.total > 0 && stats.priced < stats.total) {
-            Spacer(Modifier.height(AppSpace2))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(cs.surfaceContainerHighest)
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(cs.onSurface)
-                )
-            }
-        }
     }
 }
 
@@ -782,7 +776,6 @@ private fun PricesFilterButton(
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
     val active = Integer.bitCount(mask) + if (selecting) 1 else 0
-    val wide = LocalConfiguration.current.screenWidthDp >= 360
     val bg by animateColorAsState(
         if (active > 0) cs.onSurface else cs.surfaceContainerHigh,
         MotionSpecs.contentTween<Color>(),
@@ -801,14 +794,10 @@ private fun PricesFilterButton(
                 .background(bg)
                 .semantics { contentDescription = "تصفية" }
                 .clickable(role = Role.Button) { open = true }
-                .padding(horizontal = if (wide) AppSpaceMd else 11.dp),
+                .padding(horizontal = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Default.FilterList, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-            if (wide) {
-                Spacer(Modifier.width(AppSpaceXs))
-                Text("تصفية", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
-            }
             if (active > 0) {
                 Spacer(Modifier.width(AppSpaceXs))
                 Box(
@@ -1130,7 +1119,8 @@ private fun LazyListScope.priceRows(
     inlineProfit: Boolean = false,
     onSetProfit: (String, Double?) -> Unit = { _, _ -> },
     requesterFor: (String) -> FocusRequester = { FocusRequester() },
-    visibleNames: List<String> = emptyList()
+    visibleNames: List<String> = emptyList(),
+    showShortageLine: Boolean = false
 ) {
     val list = section.items
     itemsIndexed(list, key = { _, c -> section.key + c.id }, contentType = { _, _ -> "priceRow" }) { rowIndex, item ->
@@ -1146,7 +1136,7 @@ private fun LazyListScope.priceRows(
                 savedPrice = prices.priceOf(item.name),
                 lastChange = history[item.name.trim()]?.firstOrNull(),
                 now = now,
-                shortageRows = if (section.showShortage) shortageByName[item.name.trim()].orEmpty() else emptyList(),
+                shortageRows = if (showShortageLine && section.showShortage) shortageByName[item.name.trim()].orEmpty() else emptyList(),
                 selecting = selecting,
                 onCalc = { onCalc(item.name) },
                 inlineProfit = inlineProfit,
@@ -1194,13 +1184,6 @@ internal fun PriceRow(
     val hasPrice = effective != null
     val picked = pick.value
 
-    val reference: Double? = when {
-        dirty -> savedPrice
-        lastChange != null && lastChange.newPrice == savedPrice && PriceHistoryStore.isRecent(lastChange, now) -> lastChange.oldPrice
-        else -> null
-    }
-    val delta: Double? = if (effective != null && reference != null && effective != reference) effective - reference else null
-
     var focused by remember { mutableStateOf(false) }
     DisposableEffect(key) {
         onDispose { if (draft.focused.value == key) draft.focused.value = null }
@@ -1245,21 +1228,13 @@ internal fun PriceRow(
                 AppIconCircle(color = checkColor, size = 36.dp) {
                     if (picked) Icon(Icons.Default.Check, contentDescription = null, tint = cs.surface, modifier = Modifier.size(18.dp))
                 }
-            } else {
-                AppIconCircle(
-                    color = if (hasPrice) avatarColor else avatarColor.copy(alpha = 0.35f),
-                    size = 36.dp
-                ) {
-                    Icon(
-                        Icons.Default.Sell,
-                        contentDescription = null,
-                        tint = if (hasPrice) Color.White else avatarColor,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
+                Spacer(Modifier.width(AppSpace10))
             }
-            Spacer(Modifier.width(AppSpace10))
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clickable(enabled = !selecting, role = Role.Button, onClickLabel = "حاسبة الربح", onClick = onCalc)
+            ) {
                 Text(
                     item.name,
                     style = MaterialTheme.typography.bodyLarge,
@@ -1280,17 +1255,6 @@ internal fun PriceRow(
                         overflow = TextOverflow.Clip
                     )
                 }
-            }
-            Spacer(Modifier.width(AppSpaceSm))
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(cs.surfaceContainerHighest)
-                    .clickable(role = Role.Button, onClick = onCalc),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Calculate, contentDescription = "حاسبة الربح", tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(AppSpaceSm))
             BasicTextField(
@@ -1319,41 +1283,13 @@ internal fun PriceRow(
                             .padding(start = AppSpaceSm, end = AppSpaceMd),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AnimatedVisibility(visible = delta != null, enter = hEnter(), exit = hExit()) {
-                            val up = (delta ?: 0.0) > 0.0
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    if (up) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                    contentDescription = if (up) "ارتفع" else "انخفض",
-                                    tint = if (up) semantic.danger else semantic.success,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(AppSpaceXs))
-                            }
-                        }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (text.isEmpty()) {
                                 Text("0", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant.copy(alpha = 0.9f))
                             }
                             inner()
                         }
-                        AnimatedVisibility(visible = dirty, enter = hEnter(), exit = hExit()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier
-                                        .size(26.dp)
-                                        .clip(CircleShape)
-                                        .clickable(role = Role.Button) { draft.set(key, null) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.Restore, contentDescription = "تراجع", tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                                }
-                                Spacer(Modifier.width(AppSpaceXs))
-                            }
-                        }
-                        if (!dirty) {
-                            Text(currency, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                        }
+                        Text(currency, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                     }
                 }
             )
