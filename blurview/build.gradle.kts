@@ -4,7 +4,11 @@ plugins {
 
 android {
     namespace = "com.eightbitlab.blurview"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 24
@@ -22,5 +26,5 @@ android {
 }
 
 dependencies {
-    implementation("androidx.annotation:annotation:1.9.1")
+    implementation("androidx.annotation:annotation:1.11.0")
 }
