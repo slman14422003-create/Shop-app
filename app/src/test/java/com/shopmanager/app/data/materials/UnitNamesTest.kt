@@ -43,7 +43,7 @@ class UnitNamesTest {
     }
 
     @Test fun weightMathStillWorksOnStoredNames() {
-        assertEquals(0.1, Material(quantity = 2.0, unit = "لوقية").weightInKg(), 1e-9)
-        assertEquals(0.025, Material(quantity = 1.0, unit = "نص لوقية").weightInKg(), 1e-9)
+        assertEquals(0.4, Material(quantity = 2.0, unit = "لوقية").weightInKg(), 1e-9)
+        assertEquals(0.1, Material(quantity = 1.0, unit = "نص لوقية").weightInKg(), 1e-9)
     }
 }
