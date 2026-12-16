@@ -51,19 +51,19 @@ jobs:
           distribution: 'temurin'
           java-version: '25'
 
-      # packages: '' يمنع التنزيل الافتراضي المكسور لحزمة "tools" (انظر تاريخ
-      # الملف) لكن يضل يجهّز ANDROID_HOME ويقبل التراخيص.
+      # يثبّت منصة API 37.1 المطلوبة لـ Compose 1.13 ويجهّز ANDROID_HOME
+      # ويقبل التراخيص (بدون تنزيل حزمة "tools" الافتراضية المكسورة).
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          packages: ''
+          packages: 'platforms;android-37.1'
 
       # يطابق الحد الأدنى المطلوب لـ AGP 9.5 (Gradle 9.6.0+). كاش Gradle
       # والتبعيات يديره هذا الـ action تلقائيًا.
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: '9.7.1'
+          gradle-version: '9.9.4'
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       # ─────────────────────────────────────────────────────────────────────
@@ -216,7 +216,7 @@ jobs:
       # كبيران بنفس الطلب مباشرة بعد إنشاء الإصدار.
       - name: Create GitHub Release on Shop-app-updates
         if: github.event_name == 'push' || inputs.publish
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           repository: slman14422003-create/Shop-app-updates
           token: ${{ secrets.UPDATES_REPO_TOKEN }}

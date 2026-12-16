@@ -99,7 +99,11 @@ android {
     // MainActivity) rather than relying on the OS's default chrome, so the
     // targetSdk 35+ "edge-to-edge enforced" behavior change that trips up
     // apps which don't handle their own insets doesn't apply here.
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.shopmanager.app"
@@ -202,7 +206,7 @@ android {
     // JAVA VERSION (٢٠٢٦-٠٩): bumped from 21 to 25 — JDK 25 is now the
     // current LTS (released Sept 2025) and JDK 21's own free-updates
     // window closes this same month (Sept 2026), a year after JDK 25
-    // shipped; AGP 9.5.0 / Gradle 9.7.1 / Kotlin 2.4.20 (see the root
+    // shipped; AGP 9.5.3 / Gradle 9.9.4 / Kotlin 2.5.0 (see the root
     // build.gradle.kts and CI workflow) all officially build with and run
     // on JDK 25. minSdk 24 is unaffected: D8 still desugars whatever the
     // target device's runtime can't run natively, exactly as it did for
@@ -341,26 +345,25 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.metrics:metrics-performance:1.0.0")
     implementation("androidx.startup:startup-runtime:1.2.0")
-    implementation("androidx.tracing:tracing-ktx:1.3.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     // FEATURE ADDED (فتح القفل بالبصمة/الوجه): BiometricPrompt needs a
     // FragmentActivity (MainActivity now extends it). fragment-ktx is pinned
     // explicitly because biometric 1.1.0 would otherwise pull an old fragment
     // 1.2.x that predates the activity 1.13 line used here.
-    implementation("androidx.fragment:fragment-ktx:1.8.9")
-    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.9.1")
+    implementation("androidx.biometric:biometric:1.4.0")
     // BUILD UPDATE: previously pinned to 2.10.0 because lifecycle 2.11.0's
     // AAR metadata requires compileSdk 37 + AGP 9.1.0+, which this project
-    // didn't have yet. Now that compileSdk is 37 and AGP is 9.5.0 (see
+    // didn't have yet. Now that compileSdk is 37.1 and AGP is 9.5.3 (see
     // android{} above and the root build.gradle.kts), that requirement is
     // met and the pin is no longer needed — bumped straight to the current
     // stable release.
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     // collectAsStateWithLifecycle(): stops collecting UI state (and, through
     // WhileSubscribed, the Firestore listeners behind it) while the app is in
     // the background, instead of keeping every screen's flows hot.
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.navigation:navigation-compose:2.10.2")
 
     // BUILD UPDATE: latest stable Compose BOM as of this update — brings in
@@ -368,7 +371,7 @@ dependencies {
     // the per-artifact versions on developer.android.com/jetpack/androidx/
     // versions/stable-channel). All existing composeOptions/BOM-driven code
     // in this project (PullToRefreshBox etc.) stays source-compatible.
-    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
@@ -376,12 +379,12 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // Firebase — initialized manually via FirebaseOptions (no google-services.json / plugin needed)
-    val firebaseBom = platform("com.google.firebase:firebase-bom:35.1.0")
+    val firebaseBom = platform("com.google.firebase:firebase-bom:35.3.0")
     implementation(firebaseBom)
     // BUILD FIX: "Could not find com.google.firebase:firebase-firestore-ktx:"
     // (empty version, same for firebase-common-ktx) — Firebase stopped
     // releasing the standalone -ktx modules and dropped them from the BoM
-    // entirely as of BoM v34.0.0 (this project pins 35.1.0), so there's no
+    // entirely as of BoM v34.0.0 (this project pins 35.3.0), so there's no
     // version left here for Gradle to resolve against. The KTX extension
     // APIs were merged into these same main modules back in BoM 32.5.0+
     // under the same package names, so no source change is needed — every
@@ -401,7 +404,7 @@ dependencies {
     // Free periodic background check for new debts / shortage-list changes
     // (see data/notifications/BackgroundSyncWorker.kt) — no server or paid
     // Firebase plan needed, unlike a real Cloud-Function-triggered push.
-    implementation("androidx.work:work-runtime-ktx:2.11.2")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     // In-app WebView (دليل الاستخدام / help screen). androidx.webkit gives
     // access to the WebViewFeature/WebSettingsCompat compat-shims needed to
@@ -410,7 +413,7 @@ dependencies {
     // stabilized piecemeal from API 29 through 33, so a raw SDK check alone
     // is not reliable on Android 11/12 devices — this library picks the
     // right mechanism at runtime).
-    implementation("androidx.webkit:webkit:1.16.0")
+    implementation("androidx.webkit:webkit:1.18.0")
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
