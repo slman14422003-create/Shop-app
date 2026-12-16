@@ -148,6 +148,20 @@ service cloud.firestore {
                     && optStr(request.resource.data, 'itemId', 200);
     }
 
+    match /material_unit_prices/{id} {
+      allow read: if signedIn();
+      allow delete: if signedIn();
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['name', 'unit', 'price'])
+                    && request.resource.data.keys().hasAll(['name', 'unit', 'price'])
+                    && reqStr(request.resource.data, 'name', 1, 200)
+                    && reqStr(request.resource.data, 'unit', 1, 20)
+                    && reqNum(request.resource.data, 'price', 0, 1000000000);
+      allow update: if signedIn() && changedOnly(['name', 'unit', 'price'])
+                    && reqStr(request.resource.data, 'name', 1, 200)
+                    && reqStr(request.resource.data, 'unit', 1, 20)
+                    && reqNum(request.resource.data, 'price', 0, 1000000000);
+    }
+
     match /material_profit_percent/{id} {
       allow read: if signedIn();
       allow delete: if signedIn();
