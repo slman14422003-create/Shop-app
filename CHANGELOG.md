@@ -1,3 +1,6 @@
+## v1.0.1279 — 2026-12-16
+- Upload via GitHub Manager
+
 ## v1.0.1277 — 2026-12-12
 - perf: update baseline profile
 - Upload via GitHub Manager (2)
