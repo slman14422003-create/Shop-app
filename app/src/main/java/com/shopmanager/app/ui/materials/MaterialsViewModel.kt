@@ -20,6 +20,7 @@ import com.shopmanager.app.data.learning.UsageArea
 import com.shopmanager.app.data.materials.Material
 import com.shopmanager.app.data.materials.MaterialCatalogItem
 import com.shopmanager.app.data.materials.MaterialUnit
+import com.shopmanager.app.data.materials.UNIT_PRICE_SEP
 import com.shopmanager.app.data.materials.MissingFinderStore
 import com.shopmanager.app.data.materials.PendingMaterial
 import com.shopmanager.app.data.materials.LegacyPriceHistoryCleanup
@@ -647,9 +648,15 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     /** حفظ كل الأسعار المعدّلة دفعة واحدة في السحابة مع رسالة واحدة. */
     fun setPrices(prices: Map<String, Double>) {
         if (prices.isEmpty()) return
+        val unitEntries = prices.entries.filter { it.key.contains(UNIT_PRICE_SEP) }
+        val plain = prices.filterKeys { !it.contains(UNIT_PRICE_SEP) }
         viewModelScope.launch {
             try {
-                repo.setPrices(prices, prices.keys.associateWith { itemIdFor(it) })
+                if (plain.isNotEmpty()) repo.setPrices(plain, plain.keys.associateWith { itemIdFor(it) })
+                unitEntries.forEach { e ->
+                    val i = e.key.indexOf(UNIT_PRICE_SEP)
+                    repo.setUnitPrice(e.key.substring(0, i), e.key.substring(i + UNIT_PRICE_SEP.length), e.value)
+                }
                 _message.value = if (prices.size == 1) "تم حفظ السعر" else "تم حفظ ${prices.size} أسعار"
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {

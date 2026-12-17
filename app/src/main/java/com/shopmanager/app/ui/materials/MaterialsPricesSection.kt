@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Calculate
@@ -65,6 +66,8 @@ import com.shopmanager.app.data.materials.PriceChange
 import com.shopmanager.app.data.materials.PriceHistoryStore
 import com.shopmanager.app.data.materials.linePrice
 import com.shopmanager.app.data.materials.isPackaging
+import com.shopmanager.app.data.materials.MaterialUnit
+import com.shopmanager.app.data.materials.unitPriceKey
 import com.shopmanager.app.data.materials.priceOf
 import com.shopmanager.app.data.materials.quantityLabel
 import com.shopmanager.app.data.performance.MotionSpecs
@@ -321,6 +324,15 @@ internal fun rememberLocalPriceHistory(): LocalPriceHistory {
     val ctx = LocalContext.current.applicationContext
     return remember { LocalPriceHistory(ctx.getSharedPreferences(DRAFT_PREFS, Context.MODE_PRIVATE)) }
 }
+
+internal data class UnitPriceSlot(
+    val key: String,
+    val label: String,
+    val field: MutableState<String?>,
+    val saved: Double?,
+    val lastChange: PriceChange?,
+    val autoFocus: Boolean = false
+)
 
 private class PriceSection(
     val key: String,
@@ -1160,6 +1172,19 @@ private fun LazyListScope.priceRows(
     val list = section.items
     itemsIndexed(list, key = { _, c -> section.key + c.id }, contentType = { _, _ -> "priceRow" }) { rowIndex, item ->
         val focusManager = LocalFocusManager.current
+        val itemShortages = shortageByName[item.name.trim()].orEmpty()
+        var openedUnits by remember(item.id) { mutableStateOf(emptySet<String>()) }
+        val unitSlots = listOf(MaterialUnit.CARD, MaterialUnit.PACK).mapNotNull { u ->
+            val k = unitPriceKey(item.name, u)
+            val has = prices[k] != null ||
+                !draft.field(k).value.isNullOrEmpty() ||
+                k in openedUnits ||
+                itemShortages.any { MaterialUnit.fromLabel(it.unit) == u }
+            if (has) UnitPriceSlot(k, u.label, draft.field(k), prices[k], history[k]?.firstOrNull(), autoFocus = k in openedUnits) else null
+        }
+        val addableUnits = listOf(MaterialUnit.CARD, MaterialUnit.PACK).filter { u ->
+            unitSlots.none { it.key == unitPriceKey(item.name, u) }
+        }
         Box(Modifier.then(tierAnimateItem())) {
             PriceRow(
                 shape = groupedRowShape(rowIndex, list.lastIndex),
@@ -1173,6 +1198,9 @@ private fun LazyListScope.priceRows(
                 now = now,
                 shortageRows = if (showShortageLine && section.showShortage) shortageByName[item.name.trim()].orEmpty() else emptyList(),
                 selecting = selecting,
+                unitSlots = unitSlots,
+                addableUnits = addableUnits,
+                onAddUnit = { u -> openedUnits = openedUnits + unitPriceKey(item.name, u) },
                 onCalc = { onCalc(item.name) },
                 inlineProfit = inlineProfit,
                 onSaveProfit = { onSetProfit(item.name, it) },
@@ -1201,6 +1229,9 @@ internal fun PriceRow(
     shortageRows: List<Material>,
     selecting: Boolean,
     onCalc: () -> Unit,
+    unitSlots: List<UnitPriceSlot> = emptyList(),
+    addableUnits: List<MaterialUnit> = emptyList(),
+    onAddUnit: (MaterialUnit) -> Unit = {},
     inlineProfit: Boolean = false,
     onSaveProfit: (Double) -> Unit = {},
     pctRequester: FocusRequester? = null,
@@ -1329,6 +1360,35 @@ internal fun PriceRow(
                     }
                 }
             )
+            if (addableUnits.isNotEmpty() && !selecting) {
+                var unitMenu by remember { mutableStateOf(false) }
+                Spacer(Modifier.width(AppSpaceXs))
+                Box {
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable(role = Role.Button, onClickLabel = "إضافة سعر كرت أو بكج") { unitMenu = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    }
+                    com.shopmanager.app.ui.common.AnchoredPopupMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {
+                        addableUnits.forEach { u ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("سعر " + u.label) },
+                                onClick = {
+                                    unitMenu = false
+                                    onAddUnit(u)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        unitSlots.forEach { slot ->
+            UnitPriceLine(slot = slot, currency = currency, now = now, draft = draft, enabled = !selecting, fieldWidth = fieldWidth)
         }
         if (inlineProfit) {
             InlineProfitField(
@@ -1340,6 +1400,95 @@ internal fun PriceRow(
             )
         }
         }
+    }
+}
+
+@Composable
+private fun UnitPriceLine(
+    slot: UnitPriceSlot,
+    currency: String,
+    now: Long,
+    draft: PricesDraft,
+    enabled: Boolean,
+    fieldWidth: androidx.compose.ui.unit.Dp
+) {
+    val cs = MaterialTheme.colorScheme
+    val semantic = LocalSemanticColors.current
+    val text = slot.field.value ?: slot.saved?.toEditText().orEmpty()
+    var focused by remember { mutableStateOf(false) }
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(slot.autoFocus) {
+        if (slot.autoFocus) {
+            kotlinx.coroutines.delay(80)
+            runCatching { requester.requestFocus() }
+        }
+    }
+    DisposableEffect(slot.key) {
+        onDispose { if (draft.focused.value == slot.key) draft.focused.value = null }
+    }
+    val borderColor by animateColorAsState(
+        if (focused) cs.onSurface.copy(alpha = 0.45f) else Color.Transparent,
+        MotionSpecs.contentTween<Color>(),
+        label = "unitPriceBorder"
+    )
+    val delta = if (PriceHistoryStore.isRecent(slot.lastChange, now)) slot.lastChange?.delta else null
+    Row(
+        Modifier.fillMaxWidth().padding(start = AppSpaceMd, end = AppSpaceMd, bottom = AppSpace6),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "سعر " + slot.label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium,
+            color = cs.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        if (delta != null && delta != 0.0) {
+            Icon(
+                if (delta > 0) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                contentDescription = null,
+                tint = if (delta > 0) semantic.danger else semantic.success,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(AppSpaceSm))
+        }
+        BasicTextField(
+            value = text,
+            onValueChange = { v -> draft.set(slot.key, v.filter { c -> c.isDigit() || c == '.' || c == ',' || c == '٫' }) },
+            modifier = Modifier
+                .width(fieldWidth)
+                .focusRequester(requester)
+                .onFocusChanged { st ->
+                    focused = st.isFocused
+                    if (st.isFocused) draft.focused.value = slot.key
+                    else if (draft.focused.value == slot.key) draft.focused.value = null
+                },
+            enabled = enabled,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface, fontWeight = FontWeight.Medium),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            cursorBrush = SolidColor(cs.onSurface),
+            decorationBox = { inner ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(cs.surfaceContainerHighest)
+                        .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                        .padding(start = AppSpaceSm, end = AppSpaceMd),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (text.isEmpty()) {
+                            Text("0", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant.copy(alpha = 0.9f))
+                        }
+                        inner()
+                    }
+                    Text(currency, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                }
+            }
+        )
     }
 }
 

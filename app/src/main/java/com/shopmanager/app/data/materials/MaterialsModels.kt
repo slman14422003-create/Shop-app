@@ -63,7 +63,9 @@ val MaterialUnit.isPackaging: Boolean
 val MaterialUnit.takesQuantity: Boolean
     get() = this == MaterialUnit.KG || this == MaterialUnit.NONE || isPackaging
 
-fun unitPriceKey(name: String, unit: MaterialUnit): String = name.trim() + "\u2063" + unit.label
+const val UNIT_PRICE_SEP = "\u2063"
+
+fun unitPriceKey(name: String, unit: MaterialUnit): String = name.trim() + UNIT_PRICE_SEP + unit.label
 
 /** نفس [display] لكن انطلاقاً من النص المخزَّن (مثل Material.unit). */
 fun displayUnit(stored: String): String = UnitNames.display(stored)

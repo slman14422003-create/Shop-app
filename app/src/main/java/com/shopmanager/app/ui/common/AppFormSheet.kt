@@ -78,10 +78,15 @@ fun AppFormSheet(
         Column(
             modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(start = AppScreenPadding, end = AppScreenPadding, bottom = 16.dp),
+        ) {
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = AppScreenPadding, end = AppScreenPadding),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -111,9 +116,11 @@ fun AppFormSheet(
             }
 
             content()
+        }
 
             Box(
                 Modifier
+                    .padding(start = AppScreenPadding, end = AppScreenPadding, top = 10.dp, bottom = 16.dp)
                     .fillMaxWidth()
                     .height(56.dp)
                     .clip(CircleShape)

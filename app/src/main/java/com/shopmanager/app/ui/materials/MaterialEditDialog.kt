@@ -57,7 +57,6 @@ fun MaterialEditDialog(
     initial: Material?,
     isSaving: Boolean = false,
     prices: Map<String, Double> = emptyMap(),
-    onSaveUnitPrice: (name: String, unit: String, price: Double) -> Unit = { _, _, _ -> },
     onDismiss: () -> Unit,
     onSave: (name: String, quantity: Double, unit: String, notes: String, level: Int) -> Unit
 ) {
@@ -69,7 +68,6 @@ fun MaterialEditDialog(
     var notes by remember { mutableStateOf(initial?.notes ?: "") }
     var level by remember { mutableStateOf(initial?.level ?: 0) }
     var error by remember { mutableStateOf<String?>(null) }
-    var unitPriceText by remember { mutableStateOf<String?>(null) }
 
     val levelTone = com.shopmanager.app.ui.common.priorityColor(level)
     var showNote by remember { mutableStateOf(notes.isNotBlank()) }
@@ -87,13 +85,12 @@ fun MaterialEditDialog(
                 else -> {
                     error = null
                     val finalName = (initial?.name ?: name).trim()
-                    commitUnitPrice(finalName, unit, unitPriceText, prices, onSaveUnitPrice)
                     onSave(finalName, quantity.toDouble(), unit.label, notes.trim(), level)
                 }
             }
         }
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             AppTextField(
                 value = name, onValueChange = { if (initial == null) name = it }, enabled = initial == null && !isSaving,
                 label = "اسم المادة", modifier = Modifier.fillMaxWidth()
@@ -115,26 +112,11 @@ fun MaterialEditDialog(
                 showNote = showNote,
                 onShowNote = { showNote = true },
                 prices = prices,
-                unitPriceText = unitPriceText,
-                onUnitPriceText = { unitPriceText = it },
                 enabled = !isSaving,
                 error = error
             )
         }
     }
-}
-
-internal fun commitUnitPrice(
-    name: String,
-    unit: MaterialUnit,
-    text: String?,
-    prices: Map<String, Double>,
-    save: (String, String, Double) -> Unit
-) {
-    if (!unit.isPackaging || text == null) return
-    val v = text.toPriceOrNull() ?: return
-    if (v <= 0.0 || v == prices[unitPriceKey(name, unit)]) return
-    save(name, unit.label, v)
 }
 
 @Composable
@@ -152,15 +134,10 @@ internal fun ShortageFormFields(
     showNote: Boolean,
     onShowNote: () -> Unit,
     prices: Map<String, Double>,
-    unitPriceText: String?,
-    onUnitPriceText: (String) -> Unit,
     enabled: Boolean,
     error: String?
 ) {
-    val savedUnitPrice = prices[unitPriceKey(name, unit)]
-    val shownPrice = unitPriceText ?: savedUnitPrice?.toEditText().orEmpty()
-    val typedPrice = if (unit.isPackaging) shownPrice.toPriceOrNull() else null
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         FormSection("الوحدة") {
             UnitPicker(selected = unit, enabled = enabled, onSelected = onUnit)
         }
@@ -174,19 +151,7 @@ internal fun ShortageFormFields(
                 )
             }
         }
-        AnimatedVisibility(visible = unit.isPackaging, enter = MotionSpecs.expandEnter(), exit = MotionSpecs.expandExit()) {
-            FormSection(if (unit == MaterialUnit.CARD) "سعر الكرت" else "سعر البكج") {
-                AppTextField(
-                    value = shownPrice,
-                    onValueChange = { v -> onUnitPriceText(v.filter { c -> c.isDigit() || c == '.' || c == ',' || c == '٫' }) },
-                    label = "السعر (${AppSettingsState.currencySymbol})",
-                    enabled = enabled,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-        TotalPreview(name = name, quantity = previewQuantity, unit = unit, prices = prices, typedUnitPrice = typedPrice)
+        TotalPreview(name = name, quantity = previewQuantity, unit = unit, prices = prices)
         FormSection("الأهمية") {
             PrioritySelector(level = level, onLevelChange = onLevel, enabled = enabled)
         }
@@ -204,24 +169,34 @@ internal fun ShortageFormFields(
 
 @Composable
 private fun FormSection(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         AppSectionTitle(title)
         content()
     }
 }
 
 @Composable
-private fun TotalPreview(name: String, quantity: Int, unit: MaterialUnit, prices: Map<String, Double>, typedUnitPrice: Double?) {
+private fun TotalPreview(name: String, quantity: Int, unit: MaterialUnit, prices: Map<String, Double>) {
     if (name.isBlank()) return
-    val merged = if (unit.isPackaging && typedUnitPrice != null) prices + (unitPriceKey(name, unit) to typedUnitPrice) else prices
-    val total = Material(name = name.trim(), quantity = quantity.toDouble(), unit = unit.label).linePrice(merged) ?: return
     val cs = MaterialTheme.colorScheme
+    val total = Material(name = name.trim(), quantity = quantity.toDouble(), unit = unit.label).linePrice(prices)
+    if (total == null) {
+        if (unit.isPackaging) {
+            Text(
+                "سعر ${unit.label} غير محدد، حدّده من شاشة الأسعار",
+                style = MaterialTheme.typography.labelMedium,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+        }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(AppGroupLargeRadius))
             .background(cs.surfaceContainerHigh)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("الإجمالي المتوقع", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
@@ -376,48 +351,33 @@ private val MaterialUnit.pickerLabel: String
 
 @Composable
 fun UnitPicker(selected: MaterialUnit, enabled: Boolean = true, onSelected: (MaterialUnit) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        UnitGroup(
-            title = "وزن",
-            options = listOf(
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
                 MaterialUnit.KG, MaterialUnit.HALF_KG, MaterialUnit.QUARTER_KG,
                 MaterialUnit.OKE, MaterialUnit.HALF_OKE, MaterialUnit.QUARTER_OKE
-            ),
-            selected = selected,
-            enabled = enabled,
-            onSelected = onSelected
-        )
-        UnitGroup(
-            title = "عبوة وعدد",
-            options = listOf(MaterialUnit.CARD, MaterialUnit.PACK, MaterialUnit.NONE),
-            selected = selected,
-            enabled = enabled,
-            onSelected = onSelected
-        )
-    }
-}
-
-@Composable
-private fun UnitGroup(title: String, options: List<MaterialUnit>, selected: MaterialUnit, enabled: Boolean, onSelected: (MaterialUnit) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
-        options.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { option ->
-                    UnitPill(
-                        option = option,
-                        isSelected = option == selected,
-                        enabled = enabled,
-                        onSelected = onSelected,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            ).forEach { option ->
+                UnitPill(
+                    option = option,
+                    isSelected = option == selected,
+                    enabled = enabled,
+                    onSelected = onSelected,
+                    modifier = Modifier.widthIn(min = 72.dp)
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(MaterialUnit.CARD, MaterialUnit.PACK, MaterialUnit.NONE).forEach { option ->
+                UnitPill(
+                    option = option,
+                    isSelected = option == selected,
+                    enabled = enabled,
+                    onSelected = onSelected,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -438,11 +398,11 @@ private fun UnitPill(option: MaterialUnit, isSelected: Boolean, enabled: Boolean
 
     Box(
         modifier
-            .height(44.dp)
+            .height(38.dp)
             .clip(CircleShape)
             .background(bgColor)
             .clickable(enabled = enabled, role = Role.Button, onClick = { onSelected(option) })
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

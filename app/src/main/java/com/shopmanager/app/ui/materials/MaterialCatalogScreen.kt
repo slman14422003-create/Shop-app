@@ -452,7 +452,6 @@ fun MaterialCatalogScreen(viewModel: MaterialsViewModel, onBack: () -> Unit) {
             initialUnit = learned?.second ?: MaterialUnit.KG,
             isSaving = isAddingMaterial,
             prices = shortageState.prices,
-            onSaveUnitPrice = { n, u, p -> viewModel.setUnitPrice(n, u, p) },
             onDismiss = { if (!isAddingMaterial) pickedItem = null },
             onSave = { quantity, unit, notes, level ->
                 isAddingMaterial = true
@@ -1170,7 +1169,6 @@ private fun QuantityEntryDialog(
     initialUnit: MaterialUnit = MaterialUnit.KG,
     isSaving: Boolean = false,
     prices: Map<String, Double> = emptyMap(),
-    onSaveUnitPrice: (name: String, unit: String, price: Double) -> Unit = { _, _, _ -> },
     onDismiss: () -> Unit,
     onSave: (quantity: Double, unit: String, notes: String, level: Int) -> Unit
 ) {
@@ -1179,7 +1177,6 @@ private fun QuantityEntryDialog(
     var notes by remember { mutableStateOf("") }
     var level by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
-    var unitPriceText by remember { mutableStateOf<String?>(null) }
     var showNote by remember { mutableStateOf(false) }
 
     com.shopmanager.app.ui.common.AppFormSheet(
@@ -1194,7 +1191,6 @@ private fun QuantityEntryDialog(
                 error = "أدخل كمية صحيحة"
             } else {
                 error = null
-                commitUnitPrice(materialName.trim(), unit, unitPriceText, prices, onSaveUnitPrice)
                 onSave((if (unit.takesQuantity) quantity else 1).toDouble(), unit.label, notes.trim(), level)
             }
         }
@@ -1216,8 +1212,6 @@ private fun QuantityEntryDialog(
             showNote = showNote,
             onShowNote = { showNote = true },
             prices = prices,
-            unitPriceText = unitPriceText,
-            onUnitPriceText = { unitPriceText = it },
             enabled = !isSaving,
             error = error
         )

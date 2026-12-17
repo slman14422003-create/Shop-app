@@ -154,6 +154,10 @@ fun MaterialsScreen(
         HashSet<String>().apply {
             catalog.forEach { add(it.name.trim()) }
             state.materials.forEach { add(it.name.trim()) }
+            toList().forEach { n ->
+                add(com.shopmanager.app.data.materials.unitPriceKey(n, com.shopmanager.app.data.materials.MaterialUnit.CARD))
+                add(com.shopmanager.app.data.materials.unitPriceKey(n, com.shopmanager.app.data.materials.MaterialUnit.PACK))
+            }
         }
     }
     val latestPrices by rememberUpdatedState(state.prices)
@@ -341,7 +345,6 @@ fun MaterialsScreen(
             initial = m,
             isSaving = isSavingMaterial,
             prices = state.prices,
-            onSaveUnitPrice = { n, u, p -> viewModel.setUnitPrice(n, u, p) },
             onDismiss = { if (!isSavingMaterial) editingMaterial = null },
             onSave = { name, qty, unit, notes, level ->
                 isSavingMaterial = true
