@@ -368,7 +368,11 @@ fun QuickAddSheet(
                 .onFocusChanged { noteFocused = it.hasFocus; if (it.hasFocus) padForced = false }
             )
 
-            AnimatedVisibility(visible = typing) {
+            AnimatedVisibility(
+                visible = typing,
+                enter = com.shopmanager.app.data.performance.MotionSpecs.expandEnter(),
+                exit = com.shopmanager.app.data.performance.MotionSpecs.expandExit()
+            ) {
                 TextButton(
                     onClick = { showPad() },
                     modifier = Modifier.fillMaxWidth().heightIn(min = AppMinTouchTarget)
@@ -379,7 +383,11 @@ fun QuickAddSheet(
                 }
             }
 
-            AnimatedVisibility(visible = !typing) {
+            AnimatedVisibility(
+                visible = !typing,
+                enter = com.shopmanager.app.data.performance.MotionSpecs.expandEnter(),
+                exit = com.shopmanager.app.data.performance.MotionSpecs.expandExit()
+            ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(

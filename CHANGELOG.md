@@ -1,5 +1,19 @@
-## v1.0.1293 — 2026-12-20
-- Upload via GitHub Manager (1)
+## ملاحظة تنفيذ — حركة بمبدأ iOS: عمق، تبويبات، حوارات، أجهزة ضعيفة — 2026-12-21
+- AppNavigation.kt: الشاشة المغطاة تعتّم 12% بنابض الدفع، والشاشة العليا لها ظل خفيف على حافتها الأمامية (يتبع RTL).
+- ShopManagerApp.kt: تبديل التبويبات بلا وقت ميت (alpha 0.7 ثم 1 بدل 0 ثم 1).
+- GlassAlertDialog.kt: الحوار يستقر من تكبير 1.08 إلى 1 بدل 0.94.
+- AppPerformance.kt: مستوى LOW يستخدم نوابض حرجية (520/700) بدل tween، واللوحات الجانبية (panelEnter/Exit) تستخدم نوابض الدفع/الرجوع بدون fade ثانوي.
+- لم يُنفَّذ الرجوع بالسحب المليمتري بطلب المستخدم. لم يُبنَ المشروع هنا.
+
+## ملاحظة تنفيذ — توحيد حركة الانتقال في كل التطبيق — 2026-12-20
+- AppNavigation.kt: screen() يلفّ كل شاشة مدفوعة بخلفية معتمة (colorScheme.background) فلا تظهر الشاشة التي تحتها من خلالها (سبب تداخل الملاحظات الهامة وغيرها)؛ شاشة الـ pager وحدها تبقى شفافة (opaque = false).
+- ShopManagerApp.kt: enterTransition صار انزلاقاً فقط بدون fadeIn، نفس حركة بقية الشاشات.
+- ui/chat/ConversationScreen.kt: حذف تلاشي الدخول الخاص بالمحادثة (chatContentEnter) الذي كان يتعارض مع حركة الانتقال عند الدخول والخروج؛ زر النزول للأسفل يستخدم MotionSpecs.popEnter/popExit.
+- AssistantHomeScreen.kt وQuickAddSheet.kt: AnimatedVisibility بحركة افتراضية استُبدلت بـ MotionSpecs.expandEnter/expandExit.
+- لم يُبنَ المشروع هنا؛ يلزم بناء وتجربة على جهاز.
+
+## ملاحظة تنفيذ — firestore.rules لكل التطبيق بدون الدردشة — 2026-12-20
+- firestore.rules وfirebase-rules/firestore.rules: المواد والأسعار والديون والملاحظات وأحداث الذكاء والإعدادات، بلا تعليقات، والدردشة خارجها بالكامل.
 
 ## ملاحظة تنفيذ — إصلاح فشل ترجمة Kotlin (FirebaseDiagnostics / FirebaseMaintenanceSection) — 2026-12-20
 - FirebaseModule.kt: إضافة authOrNull() وdbOrNull() وrepairSession() (تجديد الرمز ثم إعادة الدخول المجهول عند الفشل) كانت مفقودة.

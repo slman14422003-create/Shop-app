@@ -227,8 +227,8 @@ fun AssistantHomeScreen(
                 replyState.targetState = shownReply != null
                 AnimatedVisibility(
                     visibleState = replyState,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+                    enter = com.shopmanager.app.data.performance.MotionSpecs.expandEnter(),
+                    exit = com.shopmanager.app.data.performance.MotionSpecs.expandExit()
                 ) {
                     val m = shownReply ?: heldReply
                     if (m != null) ReplyCard(m, assistant, undoable)

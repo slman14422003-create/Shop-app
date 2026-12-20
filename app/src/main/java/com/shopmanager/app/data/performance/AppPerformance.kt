@@ -651,13 +651,13 @@ object MotionSpecs {
     @Composable
     fun <T> navPushSpec(): FiniteAnimationSpec<T> =
         if (isHigh()) spring<T>(dampingRatio = 1f, stiffness = 340f)
-        else tween<T>(navPushMillis(), easing = navEasing)
+        else spring<T>(dampingRatio = 1f, stiffness = 520f)
 
     /** الرجوع: أشد صلابة قليلاً من الدفع فيبدو أخف. */
     @Composable
     fun <T> navPopSpec(): FiniteAnimationSpec<T> =
         if (isHigh()) spring<T>(dampingRatio = 1f, stiffness = 460f)
-        else tween<T>(navPopMillis(), easing = navEasing)
+        else spring<T>(dampingRatio = 1f, stiffness = 700f)
 
     @Composable
     fun reorderSpring(): FiniteAnimationSpec<IntOffset> =
@@ -730,20 +730,12 @@ object MotionSpecs {
 
     /** لوحات تنزلق من جانب (مواد مقترحة/أعضاء المجموعة). dir: ‎+1 LTR / ‎-1 RTL. LOW: تلاشٍ فقط. */
     @Composable
-    fun panelEnter(dir: Int): EnterTransition {
-        val ms = navPushMillis()
-        return if (!isHigh()) fadeIn(tween(ms, easing = navEasing))
-        else androidx.compose.animation.slideInHorizontally(tween(ms, easing = navEasing)) { dir * it } +
-            fadeIn(tween(ms / 2, easing = navEasing))
-    }
+    fun panelEnter(dir: Int): EnterTransition =
+        androidx.compose.animation.slideInHorizontally(navPushSpec()) { dir * it }
 
     @Composable
-    fun panelExit(dir: Int): ExitTransition {
-        val ms = navPopMillis()
-        return if (!isHigh()) fadeOut(tween(ms, easing = navEasing))
-        else androidx.compose.animation.slideOutHorizontally(tween(ms, easing = navEasing)) { dir * it } +
-            fadeOut(tween(ms, easing = navEasing))
-    }
+    fun panelExit(dir: Int): ExitTransition =
+        androidx.compose.animation.slideOutHorizontally(navPopSpec()) { dir * it }
 
     /** ظهور/اختفاء طبقات كاملة فوق التطبيق (شاشات تعريف، قفل). */
     @Composable

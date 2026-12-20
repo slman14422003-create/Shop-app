@@ -279,14 +279,6 @@ fun ConversationScreen(
     fun nameOf(uid: String) = if (uid == viewModel.me) "أنت" else viewModel.otherName
 
     androidx.activity.compose.BackHandler(enabled = search.active) { viewModel.closeSearch() }
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    val contentAlpha = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(MotionSpecs.normalMs, easing = MotionSpecs.claudeEasing),
-        label = "chatContentEnter"
-    )
-
     Scaffold(
         containerColor = cs.background,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
@@ -368,7 +360,7 @@ fun ConversationScreen(
             )
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).graphicsLayer { alpha = contentAlpha.value }) {
+        Box(Modifier.fillMaxSize().padding(padding)) {
             if (!msgState.loading && msgState.messages.isEmpty()) {
                 AppEmptyState(Icons.Default.Forum, "ابدأ المحادثة مع ${viewModel.otherName}\nاكتب رسالة أو اضغط مطولاً على المايك")
             } else {
@@ -423,8 +415,8 @@ fun ConversationScreen(
             AnimatedVisibility(
                 visible = !atBottom && msgState.messages.isNotEmpty(),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp),
-                enter = fadeIn() + scaleIn(),
-                exit = fadeOut() + scaleOut()
+                enter = MotionSpecs.popEnter(),
+                exit = MotionSpecs.popExit()
             ) {
                 Box(contentAlignment = Alignment.TopCenter) {
                     Box(

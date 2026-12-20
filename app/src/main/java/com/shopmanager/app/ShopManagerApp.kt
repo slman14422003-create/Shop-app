@@ -224,7 +224,7 @@ internal fun ShopManagerApp(
                 tabFade.snapTo(1f)
                 pagerState.scrollToPage(page)
             } else {
-                tabFade.animateTo(0f, tabFadeOutSpec)
+                tabFade.snapTo(0.7f)
                 pagerState.scrollToPage(page)
                 tabFade.animateTo(1f, tabFadeInSpec)
             }
@@ -473,8 +473,7 @@ internal fun ShopManagerApp(
             // نفس منحنى navEasing (تباطؤ ناعم بدون ارتداد) للدخول والخروج والرجوع.
             enterTransition = {
                 if (reduceNav) EnterTransition.None
-                else slideInHorizontally(pushSlideSpec) { dirSign * it } +
-                    fadeIn(tween((pushMs * 0.4f).toInt().coerceAtLeast(1), easing = MotionSpecs.navEasing))
+                else slideInHorizontally(pushSlideSpec) { dirSign * it }
             },
             exitTransition = {
                 if (reduceNav) ExitTransition.None
@@ -491,7 +490,7 @@ internal fun ShopManagerApp(
             },
             predictivePopExitTransition = { backExit() }
         ) {
-            screen(navController, ROUTE_MAIN_PAGER) {
+            screen(navController, ROUTE_MAIN_PAGER, opaque = false) {
                 
                 // One shared surface for Home, Debts, Materials, and Notes —
                 // `userScrollEnabled = false` below means the user can never
