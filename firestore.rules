@@ -90,11 +90,12 @@ service cloud.firestore {
     match /debt_activity/{id} {
       allow read: if signedIn();
       allow delete: if signedIn(); // زر "مسح السجل"
-      allow create: if signedIn() && request.resource.data.keys().hasOnly(['kind', 'person', 'amount', 'device', 'createdAt', 'ts'])
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['kind', 'person', 'amount', 'note', 'device', 'createdAt', 'ts'])
                     && request.resource.data.keys().hasAll(['kind', 'person', 'createdAt'])
                     && request.resource.data.kind in
                          ['ADDED', 'NEW_CUSTOMER', 'PAID', 'PAID_ALL', 'EDITED', 'DELETED', 'DELETED_CUSTOMER', 'UNDO', 'SCHEDULE']
                     && optStr(request.resource.data, 'person', 200)
+                    && optStr(request.resource.data, 'note', 2000)
                     && optStr(request.resource.data, 'device', 100)
                     && optNum(request.resource.data, 'amount', -1000000000000, 1000000000000)
                     && reqNum(request.resource.data, 'createdAt', 0, 9999999999999)
