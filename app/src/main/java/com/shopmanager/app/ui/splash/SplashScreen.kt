@@ -71,8 +71,10 @@ fun AppSplashScreen(modifier: Modifier = Modifier, motion: LogoMotion = LogoMoti
 
     val cs = MaterialTheme.colorScheme
     val brand = LocalBrandGradientColors.current
-    val brandA = brand.first()
-    val brandB = brand.last()
+    val themed = com.shopmanager.app.ui.theme.AppColorThemeState.current
+    val themeAccent = com.shopmanager.app.ui.theme.LocalThemeAccent.current
+    val brandA = if (themed == com.shopmanager.app.ui.theme.AppColorTheme.CLASSIC) brand.first() else themeAccent
+    val brandB = if (themed == com.shopmanager.app.ui.theme.AppColorTheme.CLASSIC) brand.last() else themeAccent.copy(alpha = 0.7f)
 
     val pop = remember { Animatable(if (motion == LogoMotion.NONE) 1f else 0.72f) }
     val popSpec = MotionSpecs.popInSpring()
@@ -157,7 +159,7 @@ fun AppSplashScreen(modifier: Modifier = Modifier, motion: LogoMotion = LogoMoti
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.ic_splash_mark),
+                        painter = painterResource(themed.splashMarkRes),
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier

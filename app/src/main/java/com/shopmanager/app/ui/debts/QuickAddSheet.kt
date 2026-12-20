@@ -6,6 +6,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import android.view.ViewTreeObserver
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
@@ -140,9 +146,19 @@ fun QuickAddSheet(
     val focusManager = LocalFocusManager.current
     var nameFocused by remember { mutableStateOf(false) }
     var noteFocused by remember { mutableStateOf(false) }
-    val typing = nameFocused || noteFocused
+    // padForced: الضغط على «لوحة الأرقام» (أو إخفاء الكيبورد) يُظهر لوحتنا فوراً حتى لو بقي التركيز على الحقل
+    // (clearFocus وحده لا يكفي داخل نافذة الـ sheet)؛ يُلغى عند لمس أي حقل نصي من جديد.
+    var padForced by remember { mutableStateOf(false) }
+    val typing = (nameFocused || noteFocused) && !padForced
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val showPad: () -> Unit = {
+        padForced = true
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+    }
     val hostView = LocalView.current
     var imeOpen by remember { mutableStateOf(false) }
+    val composeImeVisible = WindowInsets.isImeVisible
     DisposableEffect(hostView) {
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
             imeOpen = ViewCompat.getRootWindowInsets(hostView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
@@ -151,12 +167,14 @@ fun QuickAddSheet(
         onDispose { hostView.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
     }
     var imeWasShown by remember { mutableStateOf(false) }
-    LaunchedEffect(imeOpen, typing) {
+    val imeNow = imeOpen || composeImeVisible
+    LaunchedEffect(imeNow, typing) {
         if (!typing) imeWasShown = false
-        else if (imeOpen) imeWasShown = true
+        else if (imeNow) imeWasShown = true
         else if (imeWasShown) {
+            // الكيبورد انغلق (رجوع/سحب/زر النظام): اعرض لوحة الأرقام
             imeWasShown = false
-            focusManager.clearFocus()
+            showPad()
         }
     }
 
@@ -286,15 +304,19 @@ fun QuickAddSheet(
                     label = "اسم العميل",
                     enabled = !saving,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { nameFocused = it.hasFocus }
+                    keyboardActions = KeyboardActions(onDone = { showPad() }),
+                    modifier = Modifier.fillMaxWidth()
+                    .pointerInput(Unit) {
+                        awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); padForced = false }
+                    }
+                    .onFocusChanged { nameFocused = it.hasFocus; if (it.hasFocus) padForced = false }
                 )
             }
 
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusManager.clearFocus() },
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showPad() },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
@@ -338,13 +360,17 @@ fun QuickAddSheet(
                 label = if (mode == QuickAddMode.DEBT) "ملاحظة الدين (اختياري)" else "ملاحظة التسديد (اختياري)",
                 enabled = !saving,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                modifier = Modifier.fillMaxWidth().onFocusChanged { noteFocused = it.hasFocus }
+                keyboardActions = KeyboardActions(onDone = { showPad() }),
+                modifier = Modifier.fillMaxWidth()
+                    .pointerInput(Unit) {
+                        awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); padForced = false }
+                    }
+                .onFocusChanged { noteFocused = it.hasFocus; if (it.hasFocus) padForced = false }
             )
 
             AnimatedVisibility(visible = typing) {
                 TextButton(
-                    onClick = { focusManager.clearFocus() },
+                    onClick = { showPad() },
                     modifier = Modifier.fillMaxWidth().heightIn(min = AppMinTouchTarget)
                 ) {
                     Icon(Icons.Filled.Dialpad, contentDescription = null, modifier = Modifier.size(18.dp))

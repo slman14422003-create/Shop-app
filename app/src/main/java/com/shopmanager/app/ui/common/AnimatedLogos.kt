@@ -87,6 +87,7 @@ private fun rememberEntrance(motion: LogoMotion, millis: Int = com.shopmanager.a
  */
 @Composable
 fun ClaudeSparkLogo(modifier: Modifier = Modifier, size: Dp = 112.dp, motion: LogoMotion = rememberLogoMotion()) {
+    val ClaudeRay = com.shopmanager.app.ui.theme.LocalThemeAccent.current
     val entrance = rememberEntrance(motion, 1100)
     val inf = if (motion == LogoMotion.LOOP) rememberInfiniteTransition(label = "spark") else null
     val rot = inf?.animateFloat(0f, 360f, infiniteRepeatable(tween(26000, easing = LinearEasing)), label = "rot")
