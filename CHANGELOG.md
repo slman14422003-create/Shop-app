@@ -1,3 +1,10 @@
+## ملاحظة تنفيذ — إصلاح فشل ترجمة Kotlin (FirebaseDiagnostics / FirebaseMaintenanceSection) — 2026-12-20
+- FirebaseModule.kt: إضافة authOrNull() وdbOrNull() وrepairSession() (تجديد الرمز ثم إعادة الدخول المجهول عند الفشل) كانت مفقودة.
+- FirebaseDiagnostics.kt: إضافة attemptWithin() (مهلة + Result) المستخدمة في كل الفحوصات.
+- AdminPanelScreen.kt: AdminSection/AdminGroup/InfoRow/ActionRow/StatusLine من private إلى internal ليراها FirebaseMaintenanceSection.kt.
+- FirebaseMaintenanceSection.kt: حذف e.detail غير الموجود في WriteErrorLog.Entry من التقرير.
+- لم يُبنَ المشروع هنا (لا شبكة)؛ يلزم تشغيل البناء على GitHub Actions.
+
 ## v1.0.1290 — 2026-12-20
 - Upload via GitHub Manager (1)
 

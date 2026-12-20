@@ -79,7 +79,7 @@ internal fun FirebaseMaintenanceSections(onCopyReport: (String) -> Unit) {
             list.take(50).forEach { appendLine("${it.collection}/${it.docId} | ${it.label} | ${it.problem}") }
         }
         WriteErrorLog.all(context).take(20).forEach { e ->
-            appendLine("${e.source} | ${e.operation} | ${e.code} | ${e.message} | ${e.detail}")
+            appendLine("${e.source} | ${e.operation} | ${e.code} | ${e.message}")
         }
     }
 

@@ -628,7 +628,7 @@ private fun performanceModeLabel(mode: PerformanceMode): String = when (mode) {
 
 /** قسم قابل للطي: رأس بأيقونة داخل مربع ملوّن وسهم يدور، والمحتوى ينفتح/ينطوي بنابض ناعم. */
 @Composable
-private fun AdminSection(title: String, icon: ImageVector, content: @Composable () -> Unit) {
+internal fun AdminSection(title: String, icon: ImageVector, content: @Composable () -> Unit) {
     val startOpen = title == "حالة الخادم والمزامنة" || title == "أدوات المطوّر"
     var expanded by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(startOpen) }
     val accent = com.shopmanager.app.ui.theme.LocalThemeAccent.current
@@ -720,7 +720,7 @@ private fun AdminStatusTiles(items: List<Pair<String, Boolean>>, success: Color,
 
 /** يجمع الصفوف متلاصقة: الأول فقط بزوايا علوية كبيرة والأخير فقط بزوايا سفلية كبيرة. */
 @Composable
-private fun AdminGroup(vararg rows: @Composable (Shape) -> Unit) {
+internal fun AdminGroup(vararg rows: @Composable (Shape) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppGroupGap)) {
         val last = rows.lastIndex
         rows.forEachIndexed { index, row -> row(groupedRowShape(index, last)) }
@@ -728,7 +728,7 @@ private fun AdminGroup(vararg rows: @Composable (Shape) -> Unit) {
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, shape: Shape) {
+internal fun InfoRow(label: String, value: String, shape: Shape) {
     AppRowSurface(shape = shape) {
         Row(
             Modifier
@@ -876,7 +876,7 @@ private fun SwitchRow(
 
 /** صف إجراء قابل للّمس مع عنوان ووصف ومؤشر انتظار اختياري. */
 @Composable
-private fun ActionRow(
+internal fun ActionRow(
     shape: Shape,
     title: String,
     subtitle: String,
@@ -918,7 +918,7 @@ private fun ActionRow(
 /** رسالة حالة صغيرة ببطاقة مسطحة ونقطة ملوّنة (نجاح/فشل). تظهر بتلاشٍ مع تمدّد
  * رأسي سلس بدل القفز المفاجئ (لا تُركَّب أصلاً حين لا توجد رسالة فلا مسافات فارغة). */
 @Composable
-private fun StatusLine(text: String, color: Color) {
+internal fun StatusLine(text: String, color: Color) {
     androidx.compose.runtime.LaunchedEffect(text) { com.shopmanager.app.ui.common.Flash.auto(text) }
     val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
     AnimatedVisibility(

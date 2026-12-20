@@ -6,6 +6,10 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
@@ -102,6 +106,37 @@ object FirebaseModule {
      */
     val snapshotExecutor: Executor by lazy {
         Executors.newSingleThreadExecutor { r -> Thread(r, "firestore-snapshots").apply { isDaemon = true } }
+    }
+
+
+    fun authOrNull(): FirebaseAuth? =
+        runCatching { FirebaseAuth.getInstance(FirebaseApp.getInstance(APP_NAME)) }.getOrNull()
+
+    fun dbOrNull(): FirebaseFirestore? = runCatching { sharedDb }.getOrNull()
+
+    suspend fun repairSession(): String {
+        val auth = authOrNull() ?: return "FIREBASE_NOT_READY"
+        val user = auth.currentUser
+        if (user != null) {
+            try {
+                withTimeout(15_000L) { user.getIdToken(true).await() }
+                return "TOKEN_REFRESHED"
+            } catch (e: CancellationException) {
+                if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                runCatching { auth.signOut() }
+            } catch (_: Exception) {
+                runCatching { auth.signOut() }
+            }
+        }
+        return try {
+            withTimeout(15_000L) { auth.signInAnonymously().await() }
+            if (user != null) "SESSION_RECREATED" else "SESSION_CREATED"
+        } catch (e: CancellationException) {
+            if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+            "TIMEOUT"
+        } catch (e: Exception) {
+            FirebaseDiagnostics.errorCode(e)
+        }
     }
 
     val debtsDb: FirebaseFirestore get() = sharedDb

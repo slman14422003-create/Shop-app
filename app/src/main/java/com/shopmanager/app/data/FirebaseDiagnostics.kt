@@ -5,7 +5,9 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.tasks.await
 
 object FirebaseDiagnostics {
@@ -107,6 +109,17 @@ object FirebaseDiagnostics {
         is TimeoutCancellationException -> "TIMEOUT"
         else -> e.javaClass.simpleName
     }
+
+    private suspend fun <T> attemptWithin(timeoutMs: Long, block: suspend () -> T): Result<T> =
+        try {
+            Result.success(withTimeout(timeoutMs) { block() })
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
 
     suspend fun authInfo(): AuthInfo {
         val auth = FirebaseModule.authOrNull()
