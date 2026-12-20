@@ -436,6 +436,8 @@ internal fun ShopManagerApp(
         val popSlideSpec: FiniteAnimationSpec<IntOffset> = MotionSpecs.navPopSpec()
         val navFadeSpec: FiniteAnimationSpec<Float> = tween(pushMs, easing = MotionSpecs.navEasing)
         val popFadeSpec: FiniteAnimationSpec<Float> = tween(popMs, easing = MotionSpecs.navEasing)
+        val predictiveSpec: FiniteAnimationSpec<IntOffset> =
+            tween((popMs * 1.15f).toInt().coerceAtLeast(1), easing = androidx.compose.animation.core.LinearEasing)
         val navSlidePx = with(LocalDensity.current) { MotionSpecs.navSlideDp.dp.roundToPx() }
         val reduceNav = MotionSpecs.reduceMotion()
         val backExit: () -> ExitTransition = {
@@ -486,9 +488,12 @@ internal fun ShopManagerApp(
             popExitTransition = { backExit() },
             predictivePopEnterTransition = {
                 if (reduceNav) EnterTransition.None
-                else slideInHorizontally(popSlideSpec) { -dirSign * (it * 0.3f).toInt() }
+                else slideInHorizontally(predictiveSpec) { -dirSign * (it * 0.3f).toInt() }
             },
-            predictivePopExitTransition = { backExit() }
+            predictivePopExitTransition = {
+                if (reduceNav) ExitTransition.None
+                else slideOutHorizontally(predictiveSpec) { dirSign * it }
+            }
         ) {
             screen(navController, ROUTE_MAIN_PAGER, opaque = false) {
                 
