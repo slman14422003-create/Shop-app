@@ -26,6 +26,7 @@ internal fun String.toPercentOrNull(): Double? = replace(',', '.').toPriceOrNull
 internal fun ProfitCalcSheet(
     name: String,
     basePrice: Double?,
+    unitPrices: List<Pair<String, Double>> = emptyList(),
     initialPercent: Double?,
     currency: String,
     onSave: (Double) -> Unit,
@@ -44,23 +45,30 @@ internal fun ProfitCalcSheet(
             placeholder = "0",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
         )
-        if (basePrice == null) {
+        val entries = buildList<Pair<String, Double>> {
+            basePrice?.let { add("" to it) }
+            addAll(unitPrices)
+        }
+        if (entries.isEmpty()) {
             Text("أدخل سعر المادة أولاً", style = MaterialTheme.typography.bodyMedium, color = cs.error)
         } else if (percent != null) {
-            val result = basePrice + basePrice * percent / 100.0
-            Text(
-                "${Formatters.number(basePrice)} + ${Formatters.number(percent)}% = ${Formatters.number(result)} $currency",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = cs.onSurface
-            )
+            entries.forEach { (label, price) ->
+                val result = price + price * percent / 100.0
+                val prefix = if (label.isEmpty()) "" else "$label: "
+                Text(
+                    "$prefix${Formatters.number(price)} + ${Formatters.number(percent)}% = ${Formatters.number(result)} $currency",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onSurface
+                )
+            }
         }
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AppPillButton(
                 label = "حفظ",
                 onClick = { percent?.let { onSave(it); close() } },
                 modifier = Modifier.weight(1f),
-                enabled = basePrice != null && percent != null
+                enabled = entries.isNotEmpty() && percent != null
             )
             if (initialPercent != null) {
                 AppPillButton(

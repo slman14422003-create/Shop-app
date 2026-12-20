@@ -227,7 +227,8 @@ fun AdminPanelScreen(
         writeErrors.forEach { e ->
             appendLine(
                 "${writeErrorTimeFormat.format(java.util.Date(e.time))} | ${e.source} | ${e.operation} | ${e.code}" +
-                    if (e.message.isNotBlank()) " | ${e.message}" else ""
+                    (if (e.message.isNotBlank()) " | ${e.message}" else "") +
+                    (if (e.detail.isNotBlank()) " | ${e.detail}" else "")
             )
         }
     }
@@ -465,6 +466,13 @@ fun AdminPanelScreen(
                 writeErrorsMessage?.let { StatusLine(it, semantic.success) }
             }
 
+            FirebaseMaintenanceSections(
+                onCopyReport = { text ->
+                    clipboard.setText(AnnotatedString(text))
+                    writeErrorsMessage = "تم نسخ تقرير Firebase"
+                }
+            )
+
             // ------------------------------------------------------------------
             // البيانات والاتصال (أدوات المطوّر)
             // ------------------------------------------------------------------
@@ -608,7 +616,7 @@ private fun performanceModeLabel(mode: PerformanceMode): String = when (mode) {
 
 /** قسم: عنوان رمادي صغير بأيقونة، ثم محتوى بمسافات المجموعات الموحّدة. */
 @Composable
-private fun AdminSection(title: String, icon: ImageVector, content: @Composable () -> Unit) {
+internal fun AdminSection(title: String, icon: ImageVector, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             Modifier
@@ -636,7 +644,7 @@ private fun AdminSection(title: String, icon: ImageVector, content: @Composable 
 
 /** يجمع الصفوف متلاصقة: الأول فقط بزوايا علوية كبيرة والأخير فقط بزوايا سفلية كبيرة. */
 @Composable
-private fun AdminGroup(vararg rows: @Composable (Shape) -> Unit) {
+internal fun AdminGroup(vararg rows: @Composable (Shape) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppGroupGap)) {
         val last = rows.lastIndex
         rows.forEachIndexed { index, row -> row(groupedRowShape(index, last)) }
@@ -644,7 +652,7 @@ private fun AdminGroup(vararg rows: @Composable (Shape) -> Unit) {
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, shape: Shape) {
+internal fun InfoRow(label: String, value: String, shape: Shape) {
     AppRowSurface(shape = shape) {
         Row(
             Modifier
@@ -696,6 +704,21 @@ private fun WriteErrorRow(entry: WriteErrorLog.Entry, time: String, shape: Shape
                 style = MaterialTheme.typography.bodyMedium,
                 color = semantic.danger
             )
+            if (entry.detail.isNotBlank()) {
+                Text(
+                    entry.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            val explanation = com.shopmanager.app.data.FirebaseDiagnostics.explain(entry.code, entry.detail)
+            if (explanation.isNotBlank()) {
+                Text(
+                    explanation,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
         }
     }
 }
@@ -792,7 +815,7 @@ private fun SwitchRow(
 
 /** صف إجراء قابل للّمس مع عنوان ووصف ومؤشر انتظار اختياري. */
 @Composable
-private fun ActionRow(
+internal fun ActionRow(
     shape: Shape,
     title: String,
     subtitle: String,
@@ -834,7 +857,7 @@ private fun ActionRow(
 /** رسالة حالة صغيرة ببطاقة مسطحة ونقطة ملوّنة (نجاح/فشل). تظهر بتلاشٍ مع تمدّد
  * رأسي سلس بدل القفز المفاجئ (لا تُركَّب أصلاً حين لا توجد رسالة فلا مسافات فارغة). */
 @Composable
-private fun StatusLine(text: String, color: Color) {
+internal fun StatusLine(text: String, color: Color) {
     androidx.compose.runtime.LaunchedEffect(text) { com.shopmanager.app.ui.common.Flash.auto(text) }
     val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
     AnimatedVisibility(

@@ -13,9 +13,25 @@ private const val QUEUED_WRITE_WAIT_MS = 4_000L
 private const val RETRY_STEP_MS = 2_000L
 private const val RETRY_MAX_MS = 30_000L
 
+internal suspend fun <T> attemptWithin(ms: Long, block: suspend () -> T): Result<T> =
+    try {
+        Result.success(withTimeout(ms) { block() })
+    } catch (e: TimeoutCancellationException) {
+        Result.failure(e)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
 suspend fun <T> Task<T>.awaitQueued(waitMs: Long = QUEUED_WRITE_WAIT_MS) {
     try {
         withTimeout(waitMs) { await() }
+    } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+        if (e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+            FirebaseModule.onPermissionDenied()
+        }
+        throw e
     } catch (_: TimeoutCancellationException) {
         // الكتابة ما زالت بالطابور (غالباً بلا إنترنت) وستُرسل لاحقاً. إن رفضها الخادم بعد ذلك
         // (مثلاً قواعد Firestore) كانت تضيع بصمت؛ الآن تُسجَّل في سجل أخطاء الكتابة.

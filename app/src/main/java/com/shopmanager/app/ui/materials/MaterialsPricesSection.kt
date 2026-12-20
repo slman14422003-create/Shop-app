@@ -486,9 +486,14 @@ internal fun PricesList(
 
     calcTarget?.let { target ->
         val base = draft.effective(target, prices)
+        val unitEntries = listOf(MaterialUnit.CARD, MaterialUnit.PACK).mapNotNull { u ->
+            val k = unitPriceKey(target, u)
+            (draft.field(k).value?.toPriceOrNull() ?: prices[k])?.let { u.label to it }
+        }
         ProfitCalcSheet(
             name = target,
             basePrice = base,
+            unitPrices = unitEntries,
             initialPercent = profitPercents[target.trim()],
             currency = currency,
             onSave = { onSetProfit(target, it) },
@@ -1262,6 +1267,12 @@ internal fun PriceRow(
     val effective = typed ?: savedPrice
     val hasPrice = effective != null
     val picked = pick.value
+    val profitEntries = buildList<Pair<String, Double>> {
+        effective?.let { add("" to it) }
+        unitSlots.forEach { slot ->
+            (slot.field.value?.toPriceOrNull() ?: slot.saved)?.let { add(slot.label to it) }
+        }
+    }
 
     var focused by remember { mutableStateOf(false) }
     DisposableEffect(key) {
@@ -1405,7 +1416,7 @@ internal fun PriceRow(
         }
         if (inlineProfit) {
             InlineProfitField(
-                basePrice = effective,
+                entries = profitEntries,
                 currency = currency,
                 requester = pctRequester,
                 onSave = onSaveProfit,
@@ -1507,7 +1518,7 @@ private fun UnitPriceLine(
 
 @Composable
 private fun InlineProfitField(
-    basePrice: Double?,
+    entries: List<Pair<String, Double>>,
     currency: String,
     requester: FocusRequester?,
     onSave: (Double) -> Unit,
@@ -1517,7 +1528,7 @@ private fun InlineProfitField(
     var text by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(false) }
     val percent = text.toPercentOrNull()
-    val enabled = basePrice != null
+    val enabled = entries.isNotEmpty()
 
     fun commit(): Boolean {
         if (saved || !enabled || percent == null) return false
@@ -1568,15 +1579,18 @@ private fun InlineProfitField(
         )
         Spacer(Modifier.width(AppSpaceMd))
         val hint = when {
-            basePrice == null -> "أدخل السعر أولاً"
-            percent != null -> "سعر البيع: ${Formatters.number(basePrice + basePrice * percent / 100.0)} $currency"
+            entries.isEmpty() -> "أدخل السعر أولاً"
+            percent != null -> "سعر البيع: " + entries.joinToString(" • ") { (label, price) ->
+                val value = Formatters.number(price + price * percent / 100.0)
+                if (label.isEmpty()) value else "$label $value"
+            } + " $currency"
             else -> "اكتب النسبة ثم اضغط التالي"
         }
         Text(
             hint,
             style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (percent != null && basePrice != null) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (percent != null && basePrice != null) cs.onSurface else cs.onSurfaceVariant,
+            fontWeight = if (percent != null && entries.isNotEmpty()) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (percent != null && entries.isNotEmpty()) cs.onSurface else cs.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
