@@ -102,6 +102,14 @@ internal fun countChangedToday(items: List<ChangedPriceItem>): Int {
 
 private const val DAY_MS = 86_400_000L
 
+private val ARABIC_WEEKDAYS = arrayOf("الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+
+private fun arabicDayLabel(day: Long): String {
+    val c = Calendar.getInstance().apply { timeInMillis = day }
+    val name = ARABIC_WEEKDAYS[c.get(Calendar.DAY_OF_WEEK) - 1]
+    return "$name ${c.get(Calendar.DAY_OF_MONTH)}/${c.get(Calendar.MONTH) + 1}"
+}
+
 internal fun LazyListScope.changedPricesByDay(
     items: List<ChangedPriceItem>,
     currency: String,
@@ -164,7 +172,7 @@ private fun ChangedDayHeader(day: Long, today: Long, count: Int, open: Boolean, 
     val label = when (day) {
         today -> "اليوم"
         today - DAY_MS -> "أمس"
-        else -> remember(day) { DateFormats.get("EEEE d/M", Locale.getDefault()).format(Date(day)) }
+        else -> remember(day) { arabicDayLabel(day) }
     }
     Row(
         Modifier

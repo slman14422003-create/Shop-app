@@ -70,7 +70,7 @@ fun ShopManagerTheme(
 ) {
     val useDark = rememberIsDarkTheme(themeMode)
     val amoled = themeMode == AppThemeMode.AMOLED
-    val colors = remember(useDark, amoled) {
+    val baseColors = remember(useDark, amoled) {
         when {
             amoled -> claudeDarkScheme().copy(
                 background = Color.Black,
@@ -87,6 +87,9 @@ fun ShopManagerTheme(
         }
     }
 
+    val colorTheme = AppColorThemeState.current
+    val colors = remember(baseColors, colorTheme) { baseColors.withAppTheme(colorTheme, useDark, amoled) }
+
     // "مش شبه هيدر كلود، متل بلوك لون مختلف عن الخلفية": headers pull the
     // exact same [surfaceContainerHigh] tone every ordinary card already
     // uses, so it blends into the page as a subtle "slightly raised"
@@ -101,7 +104,8 @@ fun ShopManagerTheme(
         LocalLayoutDirection provides com.shopmanager.app.ui.common.AppLanguage.direction,
         LocalBrandGradientColors provides gradientColors,
         LocalSemanticColors provides semanticColors,
-        LocalIsDarkTheme provides useDark
+        LocalIsDarkTheme provides useDark,
+        LocalThemeAccent provides colorTheme.accent(useDark)
     ) {
         MaterialTheme(colorScheme = colors, typography = AppTypography, shapes = AppShapes, content = content)
     }

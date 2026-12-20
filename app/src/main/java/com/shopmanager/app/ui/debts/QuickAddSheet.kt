@@ -6,7 +6,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
+import android.view.ViewTreeObserver
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.LaunchedEffect
@@ -135,11 +141,19 @@ fun QuickAddSheet(
     var nameFocused by remember { mutableStateOf(false) }
     var noteFocused by remember { mutableStateOf(false) }
     val typing = nameFocused || noteFocused
-    val imeVisible = WindowInsets.isImeVisible
+    val hostView = LocalView.current
+    var imeOpen by remember { mutableStateOf(false) }
+    DisposableEffect(hostView) {
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            imeOpen = ViewCompat.getRootWindowInsets(hostView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        hostView.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        onDispose { hostView.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
+    }
     var imeWasShown by remember { mutableStateOf(false) }
-    LaunchedEffect(imeVisible, typing) {
+    LaunchedEffect(imeOpen, typing) {
         if (!typing) imeWasShown = false
-        else if (imeVisible) imeWasShown = true
+        else if (imeOpen) imeWasShown = true
         else if (imeWasShown) {
             imeWasShown = false
             focusManager.clearFocus()
@@ -327,6 +341,17 @@ fun QuickAddSheet(
                 keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                 modifier = Modifier.fillMaxWidth().onFocusChanged { noteFocused = it.hasFocus }
             )
+
+            AnimatedVisibility(visible = typing) {
+                TextButton(
+                    onClick = { focusManager.clearFocus() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = AppMinTouchTarget)
+                ) {
+                    Icon(Icons.Filled.Dialpad, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("لوحة الأرقام", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                }
+            }
 
             AnimatedVisibility(visible = !typing) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {

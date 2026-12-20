@@ -440,7 +440,7 @@ internal fun ShopManagerApp(
         val reduceNav = MotionSpecs.reduceMotion()
         val backExit: () -> ExitTransition = {
             if (reduceNav) ExitTransition.None
-            else fadeOut(popFadeSpec) + slideOutHorizontally(popSlideSpec) { dirSign * navSlidePx }
+            else slideOutHorizontally(popSlideSpec) { dirSign * it }
         }
         CompositionLocalProvider(
             LocalFloatingBottomNavHeight provides if (pillVisible) floatingNavHeight else 0.dp,
@@ -468,14 +468,27 @@ internal fun ShopManagerApp(
                         Modifier
                     }
                 ),
+            // iOS UINavigationController: الشاشة الجديدة تنزلق كاملة من الحافة،
+            // والشاشة اللي تحتها تنزاح ~30% بالاتجاه المعاكس (parallax) وبتتعتّم شوي.
+            // نفس منحنى navEasing (تباطؤ ناعم بدون ارتداد) للدخول والخروج والرجوع.
             enterTransition = {
                 if (reduceNav) EnterTransition.None
-                else fadeIn(navFadeSpec) + slideInHorizontally(pushSlideSpec) { dirSign * navSlidePx }
+                else slideInHorizontally(pushSlideSpec) { dirSign * it } +
+                    fadeIn(tween((pushMs * 0.4f).toInt().coerceAtLeast(1), easing = MotionSpecs.navEasing))
             },
-            exitTransition = { ExitTransition.None },
-            popEnterTransition = { EnterTransition.None },
+            exitTransition = {
+                if (reduceNav) ExitTransition.None
+                else slideOutHorizontally(pushSlideSpec) { -dirSign * (it * 0.3f).toInt() }
+            },
+            popEnterTransition = {
+                if (reduceNav) EnterTransition.None
+                else slideInHorizontally(popSlideSpec) { -dirSign * (it * 0.3f).toInt() }
+            },
             popExitTransition = { backExit() },
-            predictivePopEnterTransition = { EnterTransition.None },
+            predictivePopEnterTransition = {
+                if (reduceNav) EnterTransition.None
+                else slideInHorizontally(popSlideSpec) { -dirSign * (it * 0.3f).toInt() }
+            },
             predictivePopExitTransition = { backExit() }
         ) {
             screen(navController, ROUTE_MAIN_PAGER) {

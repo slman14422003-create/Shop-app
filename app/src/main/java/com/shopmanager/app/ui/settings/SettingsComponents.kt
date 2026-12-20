@@ -243,7 +243,7 @@ private fun SettingsSwitchRow(
 
 @Composable
 private fun settingsSwitchColors(): SwitchColors {
-    val blue = if (LocalIsDarkTheme.current) ClaudeOrangeDark else ClaudeOrangeLight
+    val blue = com.shopmanager.app.ui.theme.LocalThemeAccent.current
     return SwitchDefaults.colors(
         checkedThumbColor = Color.White,
         checkedTrackColor = blue,

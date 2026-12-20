@@ -1,6 +1,9 @@
-## v1.0.1287 — 2026-12-20
-- Upload via GitHub Manager (2)
-- Upload via GitHub Manager (1)
+## ملاحظة تنفيذ — حركة iOS + سيمات + أيقونات — 2026-12-20
+- ShopManagerApp.kt: انتقال الشاشات بأسلوب iOS: الجديدة تنزلق كاملة، والتي تحتها تنزاح 30% (parallax)، والرجوع (ومعه الرجوع التنبؤي) يعكس الدخول؛ نفس منحنى navEasing بدون ارتداد.
+- ui/theme/AppColorTheme.kt (جديد) + Theme.kt: 8 سيمات جاهزة (فاتح/داكن) بلون أساسي وخلفيات منسّقة؛ الافتراضي «كلاسيك» = التصميم السابق دون تغيير. appAccent() ومفاتيح الإعدادات ولوحة الإدارة تتبع لون السيمة.
+- SettingsRepository.kt / MainActivity.kt / SettingsScreen.kt / SettingsSheetsPickers.kt: صفّان جديدان في الإعدادات (السمة، أيقونة التطبيق) بأوراق اختيار.
+- ui/common/AppIconManager.kt (جديد) + AndroidManifest.xml: 8 أيقونات عبر activity-alias (واحدة مفعّلة)، ومعها موارد mipmap/drawable لكل لون.
+- لم يُبنَ المشروع هنا (لا شبكة)؛ يلزم بناء وتجربة على جهاز.
 
 ## v1.0.1286 — 2026-12-17
 - Upload via GitHub Manager (1)

@@ -111,7 +111,7 @@ fun appAmountStyle(size: TextUnit): TextStyle =
     )
 
 @Composable
-fun appAccent(): Color = if (LocalIsDarkTheme.current) ClaudeOrangeDark else ClaudeOrangeLight
+fun appAccent(): Color = com.shopmanager.app.ui.theme.LocalThemeAccent.current
 
 @Composable
 fun appOnAccent(): Color = MaterialTheme.colorScheme.onPrimary

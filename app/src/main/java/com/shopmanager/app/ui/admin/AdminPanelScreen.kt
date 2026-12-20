@@ -746,7 +746,7 @@ private fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val accent = if (LocalIsDarkTheme.current) ClaudeOrangeDark else ClaudeOrangeLight
+    val accent = com.shopmanager.app.ui.theme.LocalThemeAccent.current
     AppRowSurface(
         shape = shape,
         onClick = {

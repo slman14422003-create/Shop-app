@@ -49,6 +49,12 @@ class SettingsRepository(context: Context) {
         }.getOrDefault(AppThemeMode.SYSTEM)
         set(value) = prefs.edit().putString(KEY_THEME, value.name).apply()
 
+    var colorTheme: com.shopmanager.app.ui.theme.AppColorTheme
+        get() = runCatching {
+            com.shopmanager.app.ui.theme.AppColorTheme.valueOf(prefs.getString(KEY_COLOR_THEME, null) ?: "CLASSIC")
+        }.getOrDefault(com.shopmanager.app.ui.theme.AppColorTheme.CLASSIC)
+        set(value) = prefs.edit().putString(KEY_COLOR_THEME, value.name).apply()
+
     /** Currency label shown across the app (money amounts, share text, notifications). */
     var currencySymbol: String
         get() = prefs.getString(KEY_CURRENCY, "ل.س") ?: "ل.س"
@@ -277,6 +283,7 @@ class SettingsRepository(context: Context) {
 
     companion object {
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_COLOR_THEME = "color_theme"
         private const val KEY_OVERDUE_ENABLED = "overdue_reminder_enabled"
         private const val KEY_OVERDUE_DAYS = "overdue_days"
         private const val KEY_PIN_HASH = "pin_hash"

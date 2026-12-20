@@ -252,7 +252,7 @@ class MainActivity : FragmentActivity() {
         }
 
         setContent {
-            val settings = remember { SettingsRepository(applicationContext) }
+            val settings = remember { SettingsRepository(applicationContext).also { com.shopmanager.app.ui.theme.AppColorThemeState.current = it.colorTheme } }
             var themeMode by remember { mutableStateOf(settings.themeMode) }
             var unlocked by remember { mutableStateOf(!settings.hasPin) }
 

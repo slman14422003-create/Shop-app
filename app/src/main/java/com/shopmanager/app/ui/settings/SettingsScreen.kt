@@ -28,6 +28,8 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.ColorLens
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AttachMoney
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Notifications
@@ -432,6 +434,9 @@ fun SettingsScreen(
     // الصفوف الآن تُبنى داخل SettingsGroup.
     // ======================================================================
     var showThemeSheet by remember { mutableStateOf(false) }
+    var showColorThemeSheet by remember { mutableStateOf(false) }
+    var showAppIconSheet by remember { mutableStateOf(false) }
+    var appIcon by remember { mutableStateOf(com.shopmanager.app.ui.common.AppIconManager.current(context)) }
     var showLanguageSheet by remember { mutableStateOf(false) }
     var showPerformanceSheet by remember { mutableStateOf(false) }
     var cacheSizeBytes by remember { mutableStateOf<Long?>(null) }
@@ -587,6 +592,18 @@ fun SettingsScreen(
                         title = "وضع الألوان",
                         subtitle = themeLabel,
                         onClick = { showThemeSheet = true }
+                    )
+                    item(
+                        icon = Icons.Outlined.ColorLens,
+                        title = "السمة",
+                        subtitle = com.shopmanager.app.ui.theme.AppColorThemeState.current.label,
+                        onClick = { showColorThemeSheet = true }
+                    )
+                    item(
+                        icon = Icons.Outlined.Apps,
+                        title = "أيقونة التطبيق",
+                        subtitle = appIcon.label,
+                        onClick = { showAppIconSheet = true }
                     )
                     item(
                         icon = Icons.Outlined.Language,
@@ -1193,6 +1210,28 @@ fun SettingsScreen(
     // ======================================================================
     if (showLanguageSheet) {
         LanguageSheet(onDismiss = { showLanguageSheet = false })
+    }
+
+    if (showColorThemeSheet) {
+        ColorThemeSheet(
+            current = com.shopmanager.app.ui.theme.AppColorThemeState.current,
+            onPick = {
+                settings.colorTheme = it
+                com.shopmanager.app.ui.theme.AppColorThemeState.current = it
+            },
+            onDismiss = { showColorThemeSheet = false }
+        )
+    }
+
+    if (showAppIconSheet) {
+        AppIconSheet(
+            current = appIcon,
+            onPick = {
+                appIcon = it
+                com.shopmanager.app.ui.common.AppIconManager.apply(context, it)
+            },
+            onDismiss = { showAppIconSheet = false }
+        )
     }
 
     if (showThemeSheet) {
