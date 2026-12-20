@@ -1,6 +1,15 @@
 package com.shopmanager.app.ui.materials
 
 import android.content.Context
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.ui.text.style.TextAlign
+import java.util.Calendar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -50,8 +59,6 @@ internal data class ChangedPriceItem(
     val delta: Double get() = newPrice - oldPrice
 }
 
-/** أقصى عدد يظهر قبل «عرض الكل». */
-internal const val CHANGED_PREVIEW_COUNT = 5
 
 private const val CHANGED_PREFS = "shop_changed_prices_view"
 private const val CHANGED_CLEARED_KEY = "cleared_at"
@@ -64,106 +71,162 @@ private fun writeClearedAt(context: Context, at: Long) {
         .edit().putLong(CHANGED_CLEARED_KEY, at).apply()
 }
 
-/**
- * كل مادة غيّرت سعرها فعلياً (آخر تغيير لكل مادة)، الأحدث أولاً.
- * العرض فقط: لا يُحذف شيء من البيانات؛ [clearedAt] يخفي ما قبله.
- */
 internal fun buildChangedPriceItems(
     history: Map<String, List<PriceChange>>,
     validNames: Set<String>,
     clearedAt: Long = 0L
 ): List<ChangedPriceItem> =
-    history.mapNotNull { (name, list) ->
+    history.flatMap { (name, list) ->
         val key = name.trim()
-        val last = list.firstOrNull() ?: return@mapNotNull null
-        val old = last.oldPrice ?: return@mapNotNull null
-        if (key !in validNames || old == last.newPrice || last.at <= clearedAt) null
-        else ChangedPriceItem(key, old, last.newPrice, last.at)
+        if (key !in validNames) emptyList()
+        else list.mapNotNull { c ->
+            val old = c.oldPrice ?: return@mapNotNull null
+            if (old == c.newPrice || c.at <= clearedAt) null
+            else ChangedPriceItem(key, old, c.newPrice, c.at)
+        }
     }.sortedByDescending { it.at }
 
-/**
- * قسم «الأسعار التي تغيّرت» أعلى تبويب «كل الأسعار»: الأحدث أولاً، أول 5 ثم «عرض الكل»،
- * و«مسح» يخفي القائمة الحالية فقط (يظهر أي تغيير لاحق من جديد).
- */
-@Composable
-internal fun ChangedPricesSection(
+internal fun startOfDay(time: Long): Long =
+    Calendar.getInstance().apply {
+        timeInMillis = time
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+internal fun countChangedToday(items: List<ChangedPriceItem>): Int {
+    val today = startOfDay(System.currentTimeMillis())
+    return items.count { it.at >= today }
+}
+
+private const val DAY_MS = 86_400_000L
+
+internal fun LazyListScope.changedPricesByDay(
     items: List<ChangedPriceItem>,
     currency: String,
-    onClear: () -> Unit,
-    modifier: Modifier = Modifier
+    expanded: SnapshotStateMap<Long, Boolean>,
+    onClear: () -> Unit
 ) {
-    if (items.isEmpty()) return
-    val cs = MaterialTheme.colorScheme
-    val semantic = LocalSemanticColors.current
-    var showAll by rememberSaveable { mutableStateOf(false) }
-    val shown = if (showAll) items else items.take(CHANGED_PREVIEW_COUNT)
-    val fmt = remember { DateFormats.get("d/M  h:mm a", Locale.getDefault()) }
-
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppGroupGap)) {
-        AppSectionTitle(
-            text = "الأسعار التي تغيّرت (${items.size})",
-            modifier = Modifier.padding(bottom = AppSpaceXs),
-            trailing = {
-                Text(
-                    "مسح",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier
-                        .clickable(role = Role.Button, onClick = onClear)
-                        .padding(horizontal = AppSpaceSm, vertical = AppSpaceXs)
-                )
-            }
-        )
-        shown.forEachIndexed { i, item ->
-            val up = item.delta > 0.0
-            val tint = if (up) semantic.danger else semantic.success
-            AppRowSurface(shape = groupedRowShape(i, shown.lastIndex)) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = AppSpaceMd, vertical = AppSpaceSm),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            item.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            fmt.format(Date(item.at)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = cs.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(AppSpaceSm))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            "${Formatters.number(item.oldPrice)} ← ${Formatters.number(item.newPrice)} $currency",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            (if (up) "+" else "−") + Formatters.number(kotlin.math.abs(item.delta)),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tint
-                        )
-                    }
+    val today = startOfDay(System.currentTimeMillis())
+    val days = items.groupBy { startOfDay(it.at) }.toSortedMap(compareByDescending<Long> { it })
+    if (items.isNotEmpty()) {
+        item(key = "changed_head") {
+            AppSectionTitle(
+                text = "الأسعار التي تغيّرت (${items.size})",
+                modifier = Modifier.padding(bottom = AppSpaceXs),
+                trailing = {
+                    Text(
+                        "مسح",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clickable(role = Role.Button, onClick = onClear)
+                            .padding(horizontal = AppSpaceSm, vertical = AppSpaceXs)
+                    )
                 }
+            )
+        }
+    }
+    if (!days.containsKey(today)) {
+        item(key = "changed_empty") {
+            Text(
+                "لا يوجد شيء متغير حالياً",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(vertical = AppSpaceMd),
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+    days.forEach { (day, list) ->
+        val open = expanded[day] ?: (day == today)
+        item(key = "changed_day_$day") {
+            ChangedDayHeader(
+                day = day,
+                today = today,
+                count = list.size,
+                open = open,
+                onToggle = { expanded[day] = !open }
+            )
+        }
+        if (open) {
+            itemsIndexed(list, key = { _, c -> "changed_${day}_${c.name}_${c.at}" }) { i, item ->
+                ChangedPriceRow(item, currency, groupedRowShape(i, list.lastIndex))
             }
         }
-        if (items.size > CHANGED_PREVIEW_COUNT) {
-            Text(
-                if (showAll) "عرض أقل" else "عرض الكل (${items.size})",
-                style = MaterialTheme.typography.labelLarge,
-                color = cs.onSurfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) { showAll = !showAll }
-                    .padding(vertical = AppSpaceSm),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
+    }
+}
+
+@Composable
+private fun ChangedDayHeader(day: Long, today: Long, count: Int, open: Boolean, onToggle: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val label = when (day) {
+        today -> "اليوم"
+        today - DAY_MS -> "أمس"
+        else -> remember(day) { DateFormats.get("EEEE d/M", Locale.getDefault()).format(Date(day)) }
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onToggle)
+            .padding(vertical = AppSpaceSm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "$label ($count)",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            contentDescription = null,
+            tint = cs.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ChangedPriceRow(item: ChangedPriceItem, currency: String, shape: androidx.compose.ui.graphics.Shape) {
+    val cs = MaterialTheme.colorScheme
+    val semantic = LocalSemanticColors.current
+    val up = item.delta > 0.0
+    val tint = if (up) semantic.danger else semantic.success
+    val fmt = remember { DateFormats.get("h:mm a", Locale.getDefault()) }
+    AppRowSurface(shape = shape) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = AppSpaceMd, vertical = AppSpaceSm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    fmt.format(Date(item.at)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(AppSpaceSm))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    "${Formatters.number(item.oldPrice)} ← ${Formatters.number(item.newPrice)} $currency",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    (if (up) "+" else "−") + Formatters.number(kotlin.math.abs(item.delta)),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tint
+                )
+            }
         }
     }
 }

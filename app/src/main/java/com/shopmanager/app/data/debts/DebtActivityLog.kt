@@ -42,7 +42,8 @@ object DebtActivityLog {
         val person: String,
         val amount: Double,
         val remote: Boolean,
-        val deviceName: String = ""
+        val deviceName: String = "",
+        val note: String = ""
     )
 
     const val COLLECTION = "debt_activity"
@@ -89,7 +90,7 @@ object DebtActivityLog {
     /** القيمة المكتوبة في حقل device: "uuid|اسم" (≤ 77 حرفاً). */
     private fun deviceField(context: Context): String = deviceId(context) + SEP + deviceLabel()
 
-    fun log(context: Context, kind: Kind, person: String, amount: Double = 0.0) {
+    fun log(context: Context, kind: Kind, person: String, amount: Double = 0.0, note: String = "") {
         runCatching {
             FirebaseModule.init(context)
             val safeAmount = if (amount.isFinite()) amount.coerceIn(-MAX_AMOUNT, MAX_AMOUNT) else 0.0
@@ -101,6 +102,7 @@ object DebtActivityLog {
                 "createdAt" to System.currentTimeMillis(),
                 "ts" to FieldValue.serverTimestamp()
             )
+            if (note.isNotBlank()) data["note"] = note.trim().take(2000)
             FirebaseModule.debtsDb.collection(COLLECTION).add(data)
                 .addOnFailureListener {
                     Log.w(TAG, "تعذّر تسجيل العملية ${kind.name} في debt_activity", it)
@@ -125,7 +127,8 @@ object DebtActivityLog {
             person = getString("person") ?: "",
             amount = getDouble("amount") ?: 0.0,
             remote = remoteId != null && remoteId != me,
-            deviceName = name
+            deviceName = name,
+            note = getString("note") ?: ""
         )
     }
 

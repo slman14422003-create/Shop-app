@@ -192,14 +192,14 @@ fun PersonDetailScreen(
     val paidTotal = remember(payments) { payments.sumOf { abs(it.amount) } }
     val timeline = remember(debts, payments) {
         val parser = DateFormats.get("yyyy-MM-dd", Locale.US, lenient = false)
-        val debtRows = debts.map { d ->
+        val debtRows = debts.filter { it.amount > 0 }.map { d ->
             val t = if (d.createdAt > 0L) d.createdAt
             else runCatching { parser.parse(d.date.trim())?.time }.getOrNull() ?: 0L
             TimelineEntry("d_${d.id}", d.amount, t, d.date, d.note, d)
         }
         val printer = DateFormats.get("yyyy-MM-dd", Locale.US)
         val payRows = payments.map { e ->
-            TimelineEntry("p_${e.id}", -abs(e.amount), e.time, printer.format(Date(e.time)), "", null)
+            TimelineEntry("p_${e.id}", -abs(e.amount), e.time, printer.format(Date(e.time)), e.note, null)
         }
         (debtRows + payRows).sortedByDescending { it.time }
     }
@@ -224,7 +224,11 @@ fun PersonDetailScreen(
         topBar = {
             AppTopBar(
                 title = person.name,
-                subtitle = if (total > 0) "${nf.format(total)} $currency \u00B7 ${statusLine(status)}" else statusLine(status),
+                subtitle = when {
+                    total > 0 -> "${nf.format(total)} $currency \u00B7 ${statusLine(status)}"
+                    total < 0 -> "${statusLine(status)} ${nf.format(-total)} $currency"
+                    else -> statusLine(status)
+                },
                 scroll = topBarScroll,
                 avatar = { AppTopBarAvatar(person.name) },
                 navigation = { AppTopBarBackButton(onBack) },
@@ -263,7 +267,6 @@ fun PersonDetailScreen(
                         onClick = { onQuickAdd(QuickAddMode.PAY) },
                         containerColor = LocalSemanticColors.current.success,
                         contentColor = appOnAccent(),
-                        enabled = total > 0,
                         height = 52.dp,
                         modifier = Modifier.weight(1f)
                     )
@@ -655,7 +658,7 @@ private fun BalanceCard(
         Column(Modifier.padding(AppSpaceLg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "إجمالي الديون",
+                    if (total < 0) "له عندي" else "إجمالي الديون",
                     modifier = Modifier.weight(1f),
                     color = cs.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp)
@@ -677,10 +680,10 @@ private fun BalanceCard(
             }
             Spacer(Modifier.height(AppSpaceMd))
             AnimatedAmount(
-                amount = total,
+                amount = kotlin.math.abs(total),
                 suffix = " $currency",
                 style = appAmountStyle(AppAmountLargeSize),
-                color = cs.onSurface,
+                color = if (total < 0) DebtColorCredit else cs.onSurface,
                 format = { nf.format(it) }
             )
             if (paidTotal > 0.0) {

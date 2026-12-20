@@ -250,28 +250,43 @@ fun DebtsScreen(
             val statusesState = com.shopmanager.app.ui.common.rememberComputed(state.persons, state.debts, overdueDays) {
                 classifyPersons(state.persons, state.debts, overdueDays, System.currentTimeMillis())
             }
-            val lastActivityState = com.shopmanager.app.ui.common.rememberComputed(state.persons, state.debts) {
-                val latestDebt = HashMap<String, Long>()
+            val activityEntries by remember { com.shopmanager.app.data.debts.DebtActivityLog.listenRetrying(context) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val lastActivityState = com.shopmanager.app.ui.common.rememberComputed(state.persons, state.debts, activityEntries) {
+                val latest = HashMap<String, Long>()
                 for (d in state.debts) {
                     val t = maxOf(d.createdAt, 0L)
-                    if (t > (latestDebt[d.personId] ?: 0L)) latestDebt[d.personId] = t
+                    if (t > (latest[d.personId] ?: 0L)) latest[d.personId] = t
                 }
-                state.persons.associate { it.id to maxOf(latestDebt[it.id] ?: 0L, it.createdAt) }
+                val idByName = HashMap<String, String>()
+                state.persons.forEach { idByName[it.name] = it.id }
+                for (e in activityEntries) {
+                    val counts = e.kind == com.shopmanager.app.data.debts.DebtActivityLog.Kind.ADDED ||
+                        e.kind == com.shopmanager.app.data.debts.DebtActivityLog.Kind.NEW_CUSTOMER ||
+                        e.kind == com.shopmanager.app.data.debts.DebtActivityLog.Kind.PAID ||
+                        e.kind == com.shopmanager.app.data.debts.DebtActivityLog.Kind.PAID_ALL
+                    val id = idByName[e.person]
+                    if (counts && id != null && e.time > (latest[id] ?: 0L)) latest[id] = e.time
+                }
+                state.persons.associate { it.id to maxOf(latest[it.id] ?: 0L, it.createdAt) }
             }
             val statuses = statusesState.value ?: emptyMap()
             val groupsComputed = remember(searched, statusesState.value, filter, sort, lastActivityState.value) {
                 val st = statusesState.value
                 val la = lastActivityState.value
-                if (st == null || la == null) null else buildDebtGroups(searched, st, filter, sort, la)
+                if (st == null || la == null) null else buildDebtGroups(searched, st, filter, sort, la, System.currentTimeMillis())
             }
-            val chipCounts = remember(state.persons, statuses) {
+            val chipCounts = remember(state.persons, statuses, lastActivityState.value) {
                 val m = HashMap<DebtFilter, Int>()
                 m[DebtFilter.ALL] = state.persons.size
+                val la = lastActivityState.value ?: emptyMap()
+                val now = System.currentTimeMillis()
                 for (p in state.persons) {
+                    val t = la[p.id] ?: 0L
+                    if (isActiveToday(t, now)) m[DebtFilter.TODAY] = (m[DebtFilter.TODAY] ?: 0) + 1
+                    if (isActiveThisWeek(t, now)) m[DebtFilter.THIS_WEEK] = (m[DebtFilter.THIS_WEEK] ?: 0) + 1
                     val f = when (statuses[p.id]?.bucket) {
                         DebtBucket.OVERDUE -> DebtFilter.OVERDUE
-                        DebtBucket.TODAY -> DebtFilter.TODAY
-                        DebtBucket.THIS_WEEK -> DebtFilter.THIS_WEEK
                         DebtBucket.PAID -> DebtFilter.PAID
                         else -> null
                     }
@@ -289,7 +304,8 @@ fun DebtsScreen(
                 groups.forEach { g -> g.persons.forEach { ids.add(it.id) } }
                 state.debts.count { it.personId in ids }
             } else state.totalDebts
-            val shownAmount = if (narrowed) groups.sumOf { it.subtotal } else state.totalAmount
+            val shownAmount = if (narrowed) groups.sumOf { g -> g.persons.sumOf { it.amount.coerceAtLeast(0.0) } } else state.totalAmount
+            val shownCredit = if (narrowed) groups.sumOf { g -> g.persons.sumOf { (-it.amount).coerceAtLeast(0.0) } } else state.totalCredit
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             com.shopmanager.app.data.performance.ScrollJankWatch(listState)
             com.shopmanager.app.ui.common.RegisterScrollToTop(1, listState)
@@ -357,7 +373,7 @@ fun DebtsScreen(
                 }
             ) {
             if (groups.isEmpty()) {
-                Box(Modifier.padding(horizontal = AppScreenPadding)) { StatsRow(shownPersons, shownDebts, shownAmount) }
+                Box(Modifier.padding(horizontal = AppScreenPadding)) { StatsRow(shownPersons, shownDebts, shownAmount, shownCredit) }
                 EmptyState(
                     icon = if (search.value.isBlank()) Icons.Default.People else Icons.Default.PersonSearch,
                     text = when {
@@ -378,7 +394,7 @@ fun DebtsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    item(key = "stats") { StatsRow(shownPersons, shownDebts, shownAmount) }
+                    item(key = "stats") { StatsRow(shownPersons, shownDebts, shownAmount, shownCredit) }
                     groups.forEach { group ->
                         val collapsible = filter == DebtFilter.ALL
                         val expanded = !collapsible || (groupExpanded[group.bucket.name] ?: (group.bucket != DebtBucket.OVERDUE))
@@ -525,16 +541,26 @@ fun DebtsScreen(
 }
 
 @Composable
-private fun StatsRow(persons: Int, debts: Int, amount: Double) {
-    AppStatsStrip(
-        stats = listOf(
-            AppStat("عملاء", persons.toDouble()) { "%.0f".format(it) },
-            AppStat("ديون", debts.toDouble()) { "%.0f".format(it) },
-            AppStat("الإجمالي (${AppSettingsState.currencySymbol})", amount) { Formatters.number(it) }
-        ),
-        compact = true,
-        modifier = Modifier.padding(bottom = 8.dp)
-    )
+private fun StatsRow(persons: Int, debts: Int, amount: Double, credit: Double) {
+    Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AppStatsStrip(
+            stats = listOf(
+                AppStat("عملاء", persons.toDouble()) { "%.0f".format(it) },
+                AppStat("ديون", debts.toDouble()) { "%.0f".format(it) },
+                AppStat("الإجمالي (${AppSettingsState.currencySymbol})", amount) { Formatters.number(it) }
+            ),
+            compact = true
+        )
+        if (credit > 0.0) {
+            Text(
+                "له عندي: ${Formatters.number(credit)} ${AppSettingsState.currencySymbol}",
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = AppCaptionLargeSize),
+                fontWeight = FontWeight.SemiBold,
+                color = DebtColorCredit,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+    }
 }
 
 @Composable
@@ -549,10 +575,30 @@ private fun EmptyState(
 
 private class DebtGroup(val bucket: DebtBucket, val title: String, val persons: List<Person>, val subtotal: Double)
 
-private fun buildDebtGroups(persons: List<Person>, statuses: Map<String, PersonStatus>, filter: DebtFilter, sort: DebtSort, lastActivity: Map<String, Long>): List<DebtGroup> {
-    fun pick(bucket: DebtBucket) = persons.filter { statuses[it.id]?.bucket == bucket }
+internal fun isActiveToday(time: Long, now: Long): Boolean =
+    time > 0L && time >= com.shopmanager.app.data.debts.OverdueRule.startOfDay(now)
+
+internal fun isActiveThisWeek(time: Long, now: Long): Boolean =
+    time > 0L && time >= com.shopmanager.app.data.debts.OverdueRule.startOfDay(now) - 6L * com.shopmanager.app.data.debts.OverdueRule.DAY_MS
+
+private fun buildDebtGroups(persons: List<Person>, statuses: Map<String, PersonStatus>, filter: DebtFilter, sort: DebtSort, lastActivity: Map<String, Long>, now: Long): List<DebtGroup> {
+    fun activity(p: Person): Long = lastActivity[p.id] ?: 0L
+    fun bucketOf(p: Person): DebtBucket {
+        val base = statuses[p.id]?.bucket ?: DebtBucket.LATER
+        return when {
+            base == DebtBucket.CREDIT || base == DebtBucket.PAID || base == DebtBucket.OVERDUE -> base
+            isActiveToday(activity(p), now) -> DebtBucket.TODAY
+            isActiveThisWeek(activity(p), now) -> DebtBucket.THIS_WEEK
+            else -> DebtBucket.LATER
+        }
+    }
+    fun pick(bucket: DebtBucket): List<Person> = when (filter) {
+        DebtFilter.TODAY -> if (bucket == DebtBucket.TODAY) persons.filter { isActiveToday(activity(it), now) } else emptyList()
+        DebtFilter.THIS_WEEK -> if (bucket == DebtBucket.THIS_WEEK) persons.filter { isActiveThisWeek(activity(it), now) } else emptyList()
+        else -> persons.filter { bucketOf(it) == bucket }
+    }
     val order = when (filter) {
-        DebtFilter.ALL -> listOf(DebtBucket.TODAY, DebtBucket.THIS_WEEK, DebtBucket.LATER, DebtBucket.PAID, DebtBucket.OVERDUE)
+        DebtFilter.ALL -> listOf(DebtBucket.TODAY, DebtBucket.THIS_WEEK, DebtBucket.LATER, DebtBucket.CREDIT, DebtBucket.PAID, DebtBucket.OVERDUE)
         DebtFilter.TODAY -> listOf(DebtBucket.TODAY)
         DebtFilter.OVERDUE -> listOf(DebtBucket.OVERDUE)
         DebtFilter.THIS_WEEK -> listOf(DebtBucket.THIS_WEEK)
@@ -560,10 +606,10 @@ private fun buildDebtGroups(persons: List<Person>, statuses: Map<String, PersonS
     }
     fun due(p: Person): Int = statuses[p.id]?.days?.takeIf { it >= 0 } ?: Int.MAX_VALUE
     val comparator: Comparator<Person> = when (sort) {
-        DebtSort.NEWEST -> compareByDescending<Person> { lastActivity[it.id] ?: 0L }.thenByDescending { it.amount }
-        DebtSort.OLDEST -> compareBy<Person> { lastActivity[it.id] ?: 0L }.thenByDescending { it.amount }
-        DebtSort.AMOUNT -> compareByDescending<Person> { it.amount }.thenByDescending { lastActivity[it.id] ?: 0L }
-        DebtSort.DUE -> compareBy<Person> { due(it) }.thenByDescending { lastActivity[it.id] ?: 0L }
+        DebtSort.NEWEST -> compareByDescending<Person> { activity(it) }.thenByDescending { it.amount }
+        DebtSort.OLDEST -> compareBy<Person> { activity(it) }.thenByDescending { it.amount }
+        DebtSort.AMOUNT -> compareByDescending<Person> { it.amount }.thenByDescending { activity(it) }
+        DebtSort.DUE -> compareBy<Person> { due(it) }.thenByDescending { activity(it) }
         DebtSort.NAME -> compareBy<Person> { it.name.trim() }
     }
     return order.mapNotNull { bucket ->
@@ -576,9 +622,10 @@ private fun buildDebtGroups(persons: List<Person>, statuses: Map<String, PersonS
                 DebtBucket.THIS_WEEK -> "هالأسبوع"
                 DebtBucket.LATER -> "لاحقاً"
                 DebtBucket.PAID -> "مسدّد"
+                DebtBucket.CREDIT -> "له عندي"
             },
             list,
-            list.sumOf { it.amount }
+            if (bucket == DebtBucket.CREDIT) list.sumOf { -it.amount } else list.sumOf { it.amount.coerceAtLeast(0.0) }
         )
     }
 }
@@ -928,7 +975,7 @@ private fun PersonRowContent(person: Person, status: PersonStatus) {
             Text(
                 statusLine(status),
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = AppCaptionLargeSize),
-                color = if (status.bucket == DebtBucket.LATER) cs.onSurfaceVariant else rail,
+                color = if (status.bucket == DebtBucket.LATER || status.bucket == DebtBucket.PAID) cs.onSurfaceVariant else rail,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -941,6 +988,13 @@ private fun PersonRowContent(person: Person, status: PersonStatus) {
                 style = appAmountStyle(AppAmountRowSize),
                 color = if (status.bucket == DebtBucket.OVERDUE) rail else cs.onSurface
             )
+        } else if (person.amount < 0) {
+            AnimatedAmount(
+                amount = -person.amount,
+                suffix = " ${AppSettingsState.currencySymbol}",
+                style = appAmountStyle(AppAmountRowSize),
+                color = DebtColorCredit
+            )
         }
         Spacer(Modifier.width(14.dp))
     }
@@ -949,7 +1003,7 @@ private fun PersonRowContent(person: Person, status: PersonStatus) {
 private fun buildDebtsShareText(persons: List<Person>, totalAmount: Double): String {
     val currency = AppSettingsState.currencySymbol
     val sb = StringBuilder("💰 كشف الديون\n\n")
-    persons.sortedByDescending { it.amount }.forEach { p ->
+    persons.filter { it.amount > 0 }.sortedByDescending { it.amount }.forEach { p ->
         sb.append("• ${p.name}: ${Formatters.number(p.amount)} $currency\n")
     }
     sb.append("\nالإجمالي: ${Formatters.number(totalAmount)} $currency")

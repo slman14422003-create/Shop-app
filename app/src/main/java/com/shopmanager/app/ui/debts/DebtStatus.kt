@@ -8,7 +8,7 @@ import com.shopmanager.app.ui.common.Formatters
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
 
-enum class DebtBucket { OVERDUE, TODAY, THIS_WEEK, LATER, PAID }
+enum class DebtBucket { OVERDUE, TODAY, THIS_WEEK, LATER, PAID, CREDIT }
 
 @Immutable
 data class PersonStatus(val bucket: DebtBucket, val days: Int)
@@ -20,6 +20,7 @@ fun classifyPersons(persons: List<Person>, debts: List<Debt>, overdueDays: Int, 
     for (p in persons) {
         val late = overdue[p.id]
         result[p.id] = when {
+            p.amount < -0.000001 -> PersonStatus(DebtBucket.CREDIT, 0)
             late != null -> PersonStatus(DebtBucket.OVERDUE, late.days)
             p.amount <= 0.0 -> PersonStatus(DebtBucket.PAID, 0)
             p.dueDate > 0L -> {
@@ -39,6 +40,7 @@ fun classifyPersons(persons: List<Person>, debts: List<Debt>, overdueDays: Int, 
 fun statusLine(status: PersonStatus): String = when (status.bucket) {
     DebtBucket.OVERDUE -> "متأخر منذ ${Formatters.number(status.days.toDouble())} يوم"
     DebtBucket.PAID -> "لا يوجد دين حالياً"
+    DebtBucket.CREDIT -> "له عندي"
     else -> when {
         status.days < 0 -> "بدون موعد"
         status.days == 0 -> "يستحق اليوم"
@@ -76,6 +78,7 @@ val DebtColorToday = Color(0xFFF76B15)
 val DebtColorWeek = Color(0xFFD9A400)
 val DebtColorLater = Color(0xFF6B7A99)
 val DebtColorPaid = Color(0xFF30A46C)
+val DebtColorCredit = Color(0xFF3E9BD6)
 
 fun DebtBucket.fixedColor(): Color = when (this) {
     DebtBucket.OVERDUE -> DebtColorOverdue
@@ -83,6 +86,7 @@ fun DebtBucket.fixedColor(): Color = when (this) {
     DebtBucket.THIS_WEEK -> DebtColorWeek
     DebtBucket.LATER -> DebtColorLater
     DebtBucket.PAID -> DebtColorPaid
+    DebtBucket.CREDIT -> DebtColorCredit
 }
 
 fun installmentProgress(person: Person): Float? {

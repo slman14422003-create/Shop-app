@@ -20,6 +20,9 @@ import com.shopmanager.app.data.notes.NotesRepository
 import com.shopmanager.app.data.notifications.NotificationHelper
 import com.shopmanager.app.data.notifications.SelfChangeLedger
 import com.shopmanager.app.data.settings.SettingsRepository
+import com.shopmanager.app.util.DateFormats
+import java.util.Date
+import java.util.Locale
 import com.shopmanager.app.data.sync.SyncStatusStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +45,7 @@ data class DebtsUiState(
     val totalPersons: Int = 0,
     val totalDebts: Int = 0,
     val totalAmount: Double = 0.0,
+    val totalCredit: Double = 0.0,
     val isLoading: Boolean = true,
     val error: String? = null
 )
@@ -140,7 +144,8 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
             debts = debts,
             totalPersons = persons.size,
             totalDebts = debts.size,
-            totalAmount = debts.sumOf { it.amount },
+            totalAmount = enrichedPersons.sumOf { it.amount.coerceAtLeast(0.0) },
+            totalCredit = enrichedPersons.sumOf { (-it.amount).coerceAtLeast(0.0) },
             isLoading = false
         )
     }.debounce(200).flowOn(Dispatchers.Default)
@@ -225,8 +230,8 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
         ChangeHistory.log(getApplication(), text)
     }
 
-    private fun logActivity(kind: DebtActivityLog.Kind, person: String, amount: Double = 0.0) {
-        DebtActivityLog.log(getApplication(), kind, person, amount)
+    private fun logActivity(kind: DebtActivityLog.Kind, person: String, amount: Double = 0.0, note: String = "") {
+        DebtActivityLog.log(getApplication(), kind, person, amount, note)
     }
 
     private fun personNameOf(personId: String): String =
@@ -376,14 +381,18 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
      * checkmark on the person row): removes all their debts and fires the
      * same "paid" notification as marking one debt as paid.
      */
-    fun markPersonAsPaid(person: Person) {
+    fun markPersonAsPaid(person: Person, note: String = "") {
         val debtsSnapshot = uiState.value.debts.filter { it.personId == person.id }
+        if (debtsSnapshot.any { it.amount < 0 }) {
+            payPartial(person, person.amount, note)
+            return
+        }
         viewModelScope.launch {
             try {
                 repo.markAllDebtsAsPaid(person.id)
                 _undo.value = UndoAction { repo.restoreDebts(debtsSnapshot) }
                 logChange("سداد كامل للعميل \"${person.name}\" بمبلغ ${Formatters.number(person.amount)}")
-                logActivity(DebtActivityLog.Kind.PAID_ALL, person.name, person.amount)
+                logActivity(DebtActivityLog.Kind.PAID_ALL, person.name, person.amount, note)
                 _message.value = "تم تسجيل سداد \"${person.name}\" ✅"
                 InstantBackupWorker.requestNow(getApplication())
                 if (settings.notificationsEnabled) {
@@ -420,11 +429,11 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun payPartial(person: Person, amount: Double) {
+    fun payPartial(person: Person, amount: Double, note: String = "") {
         val debtsSnapshot = uiState.value.debts.filter { it.personId == person.id }
         viewModelScope.launch {
             try {
-                var remaining = minOf(amount, debtsSnapshot.sumOf { it.amount }).coerceAtLeast(0.0)
+                var remaining = amount.coerceAtLeast(0.0)
                 val paidAmount = remaining
                 val ordered = debtsSnapshot
                     .filter { it.amount > 0 }
@@ -439,10 +448,18 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                         remaining = 0.0
                     }
                 }
-                _undo.value = UndoAction { repo.restoreDebts(debtsSnapshot) }
+                var creditId: String? = null
+                if (remaining > 0.000001) {
+                    val today = DateFormats.get("yyyy-MM-dd", Locale.US).format(Date())
+                    creditId = repo.addDebt(person.id, -remaining, today, note) { id -> markCreatedHere(id) }
+                }
+                _undo.value = UndoAction {
+                    repo.restoreDebts(debtsSnapshot)
+                    creditId?.let { repo.deleteDebt(it) }
+                }
                 if (paidAmount > 0.0) {
-                    logChange("سداد جزئي للعميل \"${person.name}\" بمبلغ ${Formatters.number(paidAmount)}")
-                    logActivity(DebtActivityLog.Kind.PAID, person.name, paidAmount)
+                    logChange("سداد للعميل \"${person.name}\" بمبلغ ${Formatters.number(paidAmount)}")
+                    logActivity(DebtActivityLog.Kind.PAID, person.name, paidAmount, note)
                     if (settings.notificationsEnabled) {
                         NotificationHelper.showDebtPaidNotification(
                             getApplication(), person.name, Formatters.number(paidAmount), settings.currencySymbol, person.id

@@ -1,7 +1,19 @@
 package com.shopmanager.app.ui.debts
 
 import com.shopmanager.app.data.performance.MotionSpecs
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import kotlin.math.abs
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -86,10 +98,16 @@ private const val MAX_DIGITS = 12
 
 private fun todayString(): String = DateFormats.get("yyyy-MM-dd", Locale.US).format(Date())
 
+private fun amountLabel(a: Double): String? = when {
+    a > 0 -> Formatters.number(a)
+    a < 0 -> "له " + Formatters.number(-a)
+    else -> null
+}
+
 private fun keyLabel(key: String): String =
     key.map { Formatters.number((it - '0').toDouble()) }.joinToString("")
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun QuickAddSheet(
     viewModel: DebtsViewModel,
@@ -113,11 +131,25 @@ fun QuickAddSheet(
     var note by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    var nameFocused by remember { mutableStateOf(false) }
+    var noteFocused by remember { mutableStateOf(false) }
+    val typing = nameFocused || noteFocused
+    val imeVisible = WindowInsets.isImeVisible
+    var imeWasShown by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible, typing) {
+        if (!typing) imeWasShown = false
+        else if (imeVisible) imeWasShown = true
+        else if (imeWasShown) {
+            imeWasShown = false
+            focusManager.clearFocus()
+        }
+    }
 
     val recents = remember(state.persons, state.debts) { recentPersons(state.persons, state.debts) }
     val selected = state.persons.firstOrNull { it.id == selectedId }
-    val candidates = if (mode == QuickAddMode.PAY) recents.filter { it.amount > 0 } else recents
-    val pinned = selected?.takeIf { mode == QuickAddMode.DEBT || it.amount > 0 }
+    val candidates = recents
+    val pinned = selected
     val recentChips = remember(candidates, selectedId) { candidates.filter { it.id != selectedId }.take(4) }
     val allCount = remember(candidates, pinned) { candidates.size + if (pinned != null && candidates.none { it.id == pinned.id }) 1 else 0 }
 
@@ -125,11 +157,12 @@ fun QuickAddSheet(
 
     val amount = digits.toDoubleOrNull() ?: 0.0
     val before = if (creating) 0.0 else selected?.amount ?: 0.0
-    val after = if (mode == QuickAddMode.DEBT) before + amount else (before - amount).coerceAtLeast(0.0)
+    val after = if (mode == QuickAddMode.DEBT) before + amount else before - amount
+    val creditAfter = after < -0.000001
     val accent = if (mode == QuickAddMode.DEBT) appAccent() else semantic.success
     val canSave = !saving && when (mode) {
         QuickAddMode.DEBT -> if (creating) newName.isNotBlank() else selected != null && amount > 0
-        QuickAddMode.PAY -> selected != null && selected.amount > 0 && amount > 0
+        QuickAddMode.PAY -> selected != null && amount > 0
     }
     val hasTarget = creating || selected != null
 
@@ -155,8 +188,8 @@ fun QuickAddSheet(
             }
             QuickAddMode.PAY -> {
                 val person = selected!!
-                if (amount >= person.amount - 0.000001) viewModel.markPersonAsPaid(person)
-                else viewModel.payPartial(person, amount)
+                if (person.amount > 0.000001 && abs(amount - person.amount) < 0.000001) viewModel.markPersonAsPaid(person, note.trim())
+                else viewModel.payPartial(person, amount, note.trim())
                 close()
             }
         }
@@ -193,10 +226,7 @@ fun QuickAddSheet(
                 payColor = semantic.success,
                 onModeChange = { next ->
                     mode = next
-                    if (next == QuickAddMode.PAY) {
-                        creating = false
-                        if (!personLocked && selected != null && selected.amount <= 0) selectedId = null
-                    }
+                    if (next == QuickAddMode.PAY) creating = false
                 }
             )
 
@@ -208,7 +238,7 @@ fun QuickAddSheet(
                 if (pinned != null) {
                     PersonChip(
                         name = pinned.name,
-                        subtitle = if (pinned.amount > 0) Formatters.number(pinned.amount) else null,
+                        subtitle = amountLabel(pinned.amount),
                         isNew = false,
                         selected = !creating,
                         accent = accent, onAccent = appOnAccent(),
@@ -225,7 +255,7 @@ fun QuickAddSheet(
                 for (person in recentChips) {
                     PersonChip(
                         name = person.name,
-                        subtitle = if (person.amount > 0) Formatters.number(person.amount) else null,
+                        subtitle = amountLabel(person.amount),
                         isNew = false,
                         selected = false,
                         accent = accent, onAccent = appOnAccent(),
@@ -241,12 +271,16 @@ fun QuickAddSheet(
                     onValueChange = { newName = it },
                     label = "اسم العميل",
                     enabled = !saving,
-                    modifier = Modifier.fillMaxWidth()
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { nameFocused = it.hasFocus }
                 )
             }
 
             Column(
-                Modifier.fillMaxWidth(),
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusManager.clearFocus() },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
@@ -267,11 +301,16 @@ fun QuickAddSheet(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    if (hasTarget) "الرصيد بعد العملية: ${Formatters.number(after)} $currency" else "اختر عميلاً",
+                    when {
+                        !hasTarget -> "اختر عميلاً"
+                        creditAfter -> "له عندي: ${Formatters.number(-after)} $currency"
+                        else -> "الرصيد بعد العملية: ${Formatters.number(after)} $currency"
+                    },
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = AppCaptionLargeSize).tabular(),
                     fontWeight = FontWeight.SemiBold,
                     color = when {
                         !hasTarget -> MaterialTheme.colorScheme.onSurfaceVariant
+                        creditAfter -> DebtColorCredit
                         mode == QuickAddMode.PAY || after <= 0.0 -> semantic.success
                         else -> semantic.danger
                     },
@@ -279,6 +318,17 @@ fun QuickAddSheet(
                 )
             }
 
+            AppTextField(
+                value = note,
+                onValueChange = { note = it.take(200) },
+                label = if (mode == QuickAddMode.DEBT) "ملاحظة الدين (اختياري)" else "ملاحظة التسديد (اختياري)",
+                enabled = !saving,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { noteFocused = it.hasFocus }
+            )
+
+            AnimatedVisibility(visible = !typing) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
@@ -313,6 +363,7 @@ fun QuickAddSheet(
                         }
                     }
                 }
+            }
             }
 
             AppColorPillButton(
@@ -408,9 +459,9 @@ private fun PersonPickerPanel(
                     )
                     Spacer(Modifier.size(8.dp))
                     Text(
-                        "${Formatters.number(person.amount)} $currency",
+                        (amountLabel(person.amount) ?: Formatters.number(0.0)) + " $currency",
                         style = MaterialTheme.typography.bodyMedium.tabular(),
-                        color = cs.onSurfaceVariant,
+                        color = if (person.amount < 0) DebtColorCredit else cs.onSurfaceVariant,
                         maxLines = 1
                     )
                 }

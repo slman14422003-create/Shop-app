@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material3.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -472,6 +474,12 @@ internal fun PricesList(
         }
         buildChangedPriceItems(history, valid, clearedAt)
     }
+    val changedToday = remember(changedItems) { countChangedToday(changedItems) }
+    val changedExpanded = remember { mutableStateMapOf<Long, Boolean>() }
+    val shownChanged = remember(changedItems, search) {
+        val q = search.trim()
+        if (q.isEmpty()) changedItems else changedItems.filter { it.name.contains(q, ignoreCase = true) }
+    }
     val inlineProfit = subTab == 1 && mask and F_NOPERCENT != 0
     val pctRequesters = remember { HashMap<String, FocusRequester>() }
     val requesterFor: (String) -> FocusRequester = { n -> pctRequesters.getOrPut(n.trim()) { FocusRequester() } }
@@ -523,10 +531,11 @@ internal fun PricesList(
                     selected = subTab,
                     missingCount = missing.size,
                     allCount = catalogItems.size,
+                    changedToday = changedToday,
                     onSelect = { subTab = it },
                     modifier = Modifier.weight(1f)
                 )
-                if (source.isNotEmpty()) {
+                if (source.isNotEmpty() && subTab != 2) {
                     Spacer(Modifier.width(AppSpaceSm))
                     PricesFilterButton(
                         mask = mask,
@@ -556,6 +565,15 @@ internal fun PricesList(
                 ),
                 verticalArrangement = Arrangement.spacedBy(AppGroupGap)
             ) {
+                if (subTab == 2) {
+                    changedPricesByDay(
+                        items = shownChanged,
+                        currency = currency,
+                        expanded = changedExpanded,
+                        onClear = { setClearedAt(System.currentTimeMillis()) }
+                    )
+                    return@LazyColumn
+                }
                 if (source.isNotEmpty()) {
                     item(key = "summary") {
                         PricesSummaryLine(
@@ -564,16 +582,6 @@ internal fun PricesList(
                             materials = materials,
                             prices = prices,
                             currency = currency,
-                            modifier = Modifier.padding(bottom = AppSpaceSm)
-                        )
-                    }
-                }
-                if (subTab == 1 && !searching && changedItems.isNotEmpty()) {
-                    item(key = "changedSection") {
-                        ChangedPricesSection(
-                            items = changedItems,
-                            currency = currency,
-                            onClear = { setClearedAt(System.currentTimeMillis()) },
                             modifier = Modifier.padding(bottom = AppSpaceSm)
                         )
                     }
@@ -662,12 +670,17 @@ private fun PricesSubTabs(
     selected: Int,
     missingCount: Int,
     allCount: Int,
+    changedToday: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpaceSm)) {
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(AppSpaceSm)
+    ) {
         SubTabChip("كل الأسعار ($allCount)", selected == 1) { onSelect(1) }
         SubTabChip("الناقصة ($missingCount)", selected == 0) { onSelect(0) }
+        SubTabChip(if (changedToday > 0) "المتغيرة ($changedToday)" else "المتغيرة", selected == 2) { onSelect(2) }
     }
 }
 
