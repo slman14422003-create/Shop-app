@@ -627,9 +627,37 @@ object MotionSpecs {
     @Composable
     fun <T> quickSpring(): FiniteAnimationSpec<T> =
         if (isHigh()) spring<T>(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow * 2.2f
+            dampingRatio = 0.74f,
+            stiffness = Spring.StiffnessMediumLow * 2.4f
         ) else tween<T>(fastMs, easing = claudeEasing)
+
+    /** نابض عام بأسلوب Apple: ارتداد خفيف جداً يستقر سريعاً (يحافظ على سرعة اللمس). LOW: tween. */
+    @Composable
+    fun <T> appleSpring(): FiniteAnimationSpec<T> =
+        if (isHigh()) spring<T>(
+            dampingRatio = 0.82f,
+            stiffness = Spring.StiffnessMediumLow * 1.5f
+        ) else tween<T>(normalMs, easing = claudeEasing)
+
+    /** إخفاء/إظهار الشريط السفلي: نابض متخامد يتبع الإصبع ويستقر بارتداد شبه معدوم. */
+    @Composable
+    fun <T> dockSpring(): FiniteAnimationSpec<T> =
+        if (isHigh()) spring<T>(
+            dampingRatio = 0.86f,
+            stiffness = Spring.StiffnessMediumLow * 1.3f
+        ) else tween<T>(normalMs, easing = claudeEasing)
+
+    /** دفع شاشة (UINavigationController): نابض متخامد حرجياً بلا ارتداد، يبدأ بسرعة ويسكن ناعماً. */
+    @Composable
+    fun <T> navPushSpec(): FiniteAnimationSpec<T> =
+        if (isHigh()) spring<T>(dampingRatio = 1f, stiffness = 340f)
+        else tween<T>(navPushMillis(), easing = navEasing)
+
+    /** الرجوع: أشد صلابة قليلاً من الدفع فيبدو أخف. */
+    @Composable
+    fun <T> navPopSpec(): FiniteAnimationSpec<T> =
+        if (isHigh()) spring<T>(dampingRatio = 1f, stiffness = 460f)
+        else tween<T>(navPopMillis(), easing = navEasing)
 
     @Composable
     fun reorderSpring(): FiniteAnimationSpec<IntOffset> =
@@ -655,7 +683,8 @@ object MotionSpecs {
     /** "Pop in" لكل ما يظهر فوق المحتوى (حوارات، أزرار عائمة، لافتات). */
     @Composable
     fun popInSpring(): FiniteAnimationSpec<Float> =
-        tween<Float>(if (isHigh()) alignMs(overlayMs) else microMs, easing = navEasing)
+        if (isHigh()) spring<Float>(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium * 0.85f)
+        else tween<Float>(microMs, easing = navEasing)
 
     @Composable
     fun <T> contentTween(): FiniteAnimationSpec<T> = tween(
@@ -726,13 +755,14 @@ object MotionSpecs {
     /** عدسة الشريط السفلي: تتبع الإصبع وتستقر بلا ارتداد. */
     @Composable
     fun lensSpring(): FiniteAnimationSpec<Float> =
-        if (isHigh()) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow * 1.6f)
+        if (isHigh()) spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow * 1.6f)
         else tween(fastMs, easing = claudeEasing)
 
     /** ارتداد خفيف لأيقونات التفاعل (نجمة المهم). LOW: بلا ارتداد. */
     @Composable
     fun <T> bounceSpring(): FiniteAnimationSpec<T> =
-        tween(if (isHigh()) alignMs(normalMs) else fastMs, easing = claudeEasing)
+        if (isHigh()) spring<T>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow * 1.8f)
+        else tween<T>(fastMs, easing = claudeEasing)
 
     /** سحب/إفلات صف (كشف زر الحذف). يُستدعى داخل coroutine فلا يحتاج سياقاً composable. */
     fun swipeSettleSpring(): FiniteAnimationSpec<Float> =

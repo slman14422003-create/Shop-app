@@ -554,7 +554,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                WriteErrorLog.record("المواد", "تعذر التراجع عن الحذف", e, detail = "restore ids=" + back.joinToString(",") { it.id.take(6) })
+                WriteErrorLog.record("المواد", "تعذر التراجع عن الحذف", e)
                 _message.value = "تعذّر التراجع: ${e.message ?: "تحقق من الاتصال"}"
             }
         }
@@ -610,7 +610,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 repo.updateManualOrder(ranks)
                 InstantBackupWorker.requestNow(getApplication())
             } catch (e: Exception) {
-                WriteErrorLog.record("المواد", "تعذر حفظ الترتيب", e, detail = "reorder items=" + newSubsetOrder.size)
+                WriteErrorLog.record("المواد", "تعذر حفظ الترتيب", e)
                 _message.value = "تعذر حفظ الترتيب: ${e.message ?: "تحقق من الاتصال"}"
             }
         }

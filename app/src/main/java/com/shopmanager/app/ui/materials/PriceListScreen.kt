@@ -39,8 +39,6 @@ import com.shopmanager.app.ui.common.AppSpaceSm
 import com.shopmanager.app.ui.common.Formatters
 import com.shopmanager.app.ui.common.LocalFloatingBottomNavHeight
 import com.shopmanager.app.ui.common.Text
-import com.shopmanager.app.data.materials.MaterialUnit
-import com.shopmanager.app.data.materials.unitPriceKey
 import com.shopmanager.app.ui.common.groupedRowShape
 
 /**
@@ -54,15 +52,9 @@ internal fun PriceListOverlay(
     onBack: () -> Unit
 ) {
     val listItems = remember(percents, prices) {
-        percents.flatMap { (name, pct) ->
-            buildList<Pair<String, Double>> {
-                (prices[name] ?: prices[name.trim()])?.let { add(name to it * (1.0 + pct / 100.0)) }
-                listOf(MaterialUnit.CARD, MaterialUnit.PACK).forEach { unit ->
-                    prices[unitPriceKey(name.trim(), unit)]?.let {
-                        add("${name.trim()} — ${unit.label}" to it * (1.0 + pct / 100.0))
-                    }
-                }
-            }
+        percents.mapNotNull { (name, pct) ->
+            val base = prices[name] ?: prices[name.trim()] ?: return@mapNotNull null
+            name to base * (1.0 + pct / 100.0)
         }.sortedBy { it.first }
     }
     val currency = AppSettingsState.currencySymbol

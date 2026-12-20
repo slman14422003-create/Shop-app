@@ -24,8 +24,7 @@ object WriteErrorLog {
         val source: String,
         val operation: String,
         val code: String,
-        val message: String,
-        val detail: String = ""
+        val message: String
     )
 
     private const val PREFS = "shop_manager_write_errors"
@@ -43,7 +42,7 @@ object WriteErrorLog {
         appContext = context.applicationContext
     }
 
-    fun record(source: String, operation: String, error: Throwable?, context: Context? = null, detail: String = "") {
+    fun record(source: String, operation: String, error: Throwable?, context: Context? = null) {
         if (error is CancellationException && error !is TimeoutCancellationException) return
         val ctx = context?.applicationContext ?: appContext ?: return
         if (appContext == null) appContext = ctx
@@ -54,9 +53,6 @@ object WriteErrorLog {
                 is TimeoutCancellationException -> "TIMEOUT"
                 else -> error.javaClass.simpleName
             }
-            if (code == "PERMISSION_DENIED") com.shopmanager.app.data.FirebaseModule.onPermissionDenied()
-            val fullDetail = listOf(detail, com.shopmanager.app.data.FirebaseModule.authSummary())
-                .filter { it.isNotBlank() }.joinToString(" | ").take(400)
             val message = when {
                 error is TimeoutCancellationException -> "انتهت مهلة الكتابة"
                 else -> (error?.message ?: "").replace('\n', ' ').trim().take(300)
@@ -73,7 +69,6 @@ object WriteErrorLog {
                         .put("o", operation)
                         .put("c", code)
                         .put("m", message)
-                        .put("d", fullDetail)
                 )
                 val trimmed = if (items.size > MAX_ENTRIES) items.subList(items.size - MAX_ENTRIES, items.size) else items
                 val out = JSONArray()
@@ -91,7 +86,7 @@ object WriteErrorLog {
         val list = ArrayList<Entry>(array.length())
         for (i in 0 until array.length()) {
             val o = array.optJSONObject(i) ?: continue
-            list.add(Entry(o.optLong("t"), o.optString("s"), o.optString("o"), o.optString("c"), o.optString("m"), o.optString("d")))
+            list.add(Entry(o.optLong("t"), o.optString("s"), o.optString("o"), o.optString("c"), o.optString("m")))
         }
         ArrayList(list.asReversed())
     }

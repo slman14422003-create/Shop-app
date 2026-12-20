@@ -7,6 +7,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.background
@@ -21,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -227,8 +237,7 @@ fun AdminPanelScreen(
         writeErrors.forEach { e ->
             appendLine(
                 "${writeErrorTimeFormat.format(java.util.Date(e.time))} | ${e.source} | ${e.operation} | ${e.code}" +
-                    (if (e.message.isNotBlank()) " | ${e.message}" else "") +
-                    (if (e.detail.isNotBlank()) " | ${e.detail}" else "")
+                    if (e.message.isNotBlank()) " | ${e.message}" else ""
             )
         }
     }
@@ -274,6 +283,16 @@ fun AdminPanelScreen(
             verticalArrangement = Arrangement.spacedBy(AppSectionGap)
         ) {
             AppFootnote("هذه الشاشة مخصصة لتطوير التطبيق فقط — المستخدم العادي لا يصل إليها.")
+
+            AdminStatusTiles(
+                items = listOf(
+                    "الديون" to !debtsSyncError,
+                    "المواد" to !materialsSyncError,
+                    "الملاحظات" to !notesSyncError
+                ),
+                success = semantic.success,
+                danger = semantic.danger
+            )
 
             // ------------------------------------------------------------------
             // رابط التحديثات
@@ -466,13 +485,6 @@ fun AdminPanelScreen(
                 writeErrorsMessage?.let { StatusLine(it, semantic.success) }
             }
 
-            FirebaseMaintenanceSections(
-                onCopyReport = { text ->
-                    clipboard.setText(AnnotatedString(text))
-                    writeErrorsMessage = "تم نسخ تقرير Firebase"
-                }
-            )
-
             // ------------------------------------------------------------------
             // البيانات والاتصال (أدوات المطوّر)
             // ------------------------------------------------------------------
@@ -614,37 +626,101 @@ private fun performanceModeLabel(mode: PerformanceMode): String = when (mode) {
 // مكوّنات اللوحة (بنفس منطق SettingsGroup/SettingsRow دون ربطها بالإعدادات)
 // ============================================================================
 
-/** قسم: عنوان رمادي صغير بأيقونة، ثم محتوى بمسافات المجموعات الموحّدة. */
+/** قسم قابل للطي: رأس بأيقونة داخل مربع ملوّن وسهم يدور، والمحتوى ينفتح/ينطوي بنابض ناعم. */
 @Composable
-internal fun AdminSection(title: String, icon: ImageVector, content: @Composable () -> Unit) {
+private fun AdminSection(title: String, icon: ImageVector, content: @Composable () -> Unit) {
+    val startOpen = title == "حالة الخادم والمزامنة" || title == "أدوات المطوّر"
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(startOpen) }
+    val accent = com.shopmanager.app.ui.theme.LocalThemeAccent.current
+    val cs = MaterialTheme.colorScheme
+    val chevron = animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = MotionSpecs.appleSpring(),
+        label = "adminChevron"
+    )
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp),
+                .clip(RoundedCornerShape(16.dp))
+                .background(cs.surfaceContainerLow)
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+            }
+            Spacer(Modifier.width(12.dp))
             Text(
                 title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = cs.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = cs.onSurfaceVariant,
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer { rotationZ = chevron.value }
             )
         }
-        content()
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(MotionSpecs.expandSpring()) + fadeIn(MotionSpecs.contentTween()),
+            exit = shrinkVertically(MotionSpecs.expandSpring()) + fadeOut(MotionSpecs.contentTween())
+        ) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                content()
+            }
+        }
+    }
+}
+
+/** بلاطات حالة سريعة أعلى اللوحة: نقطة ملوّنة + اسم الخدمة + سليمة/خطأ. */
+@Composable
+private fun AdminStatusTiles(items: List<Pair<String, Boolean>>, success: Color, danger: Color) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.forEach { (label, ok) ->
+            val c = if (ok) success else danger
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(cs.surfaceContainerHigh)
+                    .padding(vertical = 14.dp, horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(c.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(Modifier.size(11.dp).clip(CircleShape).background(c))
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                Text(if (ok) "سليمة" else "خطأ", style = MaterialTheme.typography.labelSmall, color = c)
+            }
+        }
     }
 }
 
 /** يجمع الصفوف متلاصقة: الأول فقط بزوايا علوية كبيرة والأخير فقط بزوايا سفلية كبيرة. */
 @Composable
-internal fun AdminGroup(vararg rows: @Composable (Shape) -> Unit) {
+private fun AdminGroup(vararg rows: @Composable (Shape) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppGroupGap)) {
         val last = rows.lastIndex
         rows.forEachIndexed { index, row -> row(groupedRowShape(index, last)) }
@@ -652,7 +728,7 @@ internal fun AdminGroup(vararg rows: @Composable (Shape) -> Unit) {
 }
 
 @Composable
-internal fun InfoRow(label: String, value: String, shape: Shape) {
+private fun InfoRow(label: String, value: String, shape: Shape) {
     AppRowSurface(shape = shape) {
         Row(
             Modifier
@@ -704,21 +780,6 @@ private fun WriteErrorRow(entry: WriteErrorLog.Entry, time: String, shape: Shape
                 style = MaterialTheme.typography.bodyMedium,
                 color = semantic.danger
             )
-            if (entry.detail.isNotBlank()) {
-                Text(
-                    entry.detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            val explanation = com.shopmanager.app.data.FirebaseDiagnostics.explain(entry.code, entry.detail)
-            if (explanation.isNotBlank()) {
-                Text(
-                    explanation,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
         }
     }
 }
@@ -815,7 +876,7 @@ private fun SwitchRow(
 
 /** صف إجراء قابل للّمس مع عنوان ووصف ومؤشر انتظار اختياري. */
 @Composable
-internal fun ActionRow(
+private fun ActionRow(
     shape: Shape,
     title: String,
     subtitle: String,
@@ -857,7 +918,7 @@ internal fun ActionRow(
 /** رسالة حالة صغيرة ببطاقة مسطحة ونقطة ملوّنة (نجاح/فشل). تظهر بتلاشٍ مع تمدّد
  * رأسي سلس بدل القفز المفاجئ (لا تُركَّب أصلاً حين لا توجد رسالة فلا مسافات فارغة). */
 @Composable
-internal fun StatusLine(text: String, color: Color) {
+private fun StatusLine(text: String, color: Color) {
     androidx.compose.runtime.LaunchedEffect(text) { com.shopmanager.app.ui.common.Flash.auto(text) }
     val visibleState = remember { MutableTransitionState(false).apply { targetState = true } }
     AnimatedVisibility(

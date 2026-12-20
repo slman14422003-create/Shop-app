@@ -6,17 +6,8 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
-import com.google.firebase.auth.FirebaseAuth
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * UPDATED: both features (الديون / debts and المواد / materials) now share a
@@ -81,84 +72,17 @@ object FirebaseModule {
         } catch (_: IllegalStateException) {
         }
 
+        // SECURITY: قواعد Firestore تشترط request.auth != null. دخول مجهول مرة واحدة فقط؛
+        // الجلسة تُحفظ بعدها. أول قراءة بعد أول تثبيت قد تفشل ثواني ويعيدها retryOnError.
         try {
-            val auth = FirebaseAuth.getInstance(app)
-            auth.addAuthStateListener { fa -> if (fa.currentUser == null) ensureSession() }
-            ensureSession()
+            val auth = com.google.firebase.auth.FirebaseAuth.getInstance(app)
+            if (auth.currentUser == null) {
+                auth.signInAnonymously()
+            }
         } catch (_: Exception) {
         }
         initialized = true
     }
-
-    private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val signingIn = AtomicBoolean(false)
-    @Volatile private var lastRepairAt = 0L
-
-    fun authOrNull(): FirebaseAuth? = try {
-        FirebaseAuth.getInstance(FirebaseApp.getInstance(APP_NAME))
-    } catch (_: Exception) {
-        null
-    }
-
-    fun dbOrNull(): FirebaseFirestore? = try {
-        FirebaseFirestore.getInstance(FirebaseApp.getInstance(APP_NAME))
-    } catch (_: Exception) {
-        null
-    }
-
-    fun ensureSession() {
-        val auth = authOrNull() ?: return
-        if (auth.currentUser != null) return
-        if (!signingIn.compareAndSet(false, true)) return
-        sessionScope.launch {
-            try {
-                var tries = 0
-                while (isActive && auth.currentUser == null) {
-                    val result = attemptWithin(15_000L) { auth.signInAnonymously().await() }
-                    if (result.isSuccess) break
-                    tries++
-                    delay(minOf(60_000L, 3_000L * tries))
-                }
-            } finally {
-                signingIn.set(false)
-            }
-        }
-    }
-
-    fun authSummary(): String {
-        val auth = authOrNull() ?: return "FIREBASE_NOT_READY"
-        val user = auth.currentUser ?: return "NO_SESSION"
-        return "uid=" + user.uid.take(8) + (if (user.isAnonymous) " anonymous" else " signed-in")
-    }
-
-    fun onPermissionDenied() {
-        val now = System.currentTimeMillis()
-        if (now - lastRepairAt < 30_000L) return
-        lastRepairAt = now
-        sessionScope.launch { repairSession() }
-    }
-
-    suspend fun repairSession(): String {
-        val auth = authOrNull() ?: return "FIREBASE_NOT_READY"
-        val user = auth.currentUser
-        if (user == null) {
-            return if (awaitSession(20_000L)) "SESSION_CREATED" else "SESSION_CREATE_FAILED"
-        }
-        val refreshed = attemptWithin(15_000L) { user.getIdToken(true).await() }
-        if (refreshed.isSuccess) return "TOKEN_REFRESHED"
-        runCatching { auth.signOut() }
-        return if (awaitSession(20_000L)) "SESSION_RECREATED" else "SESSION_RECREATE_FAILED:" + describe(refreshed.exceptionOrNull())
-    }
-
-    suspend fun awaitSession(timeoutMs: Long): Boolean {
-        val auth = authOrNull() ?: return false
-        ensureSession()
-        val end = System.currentTimeMillis() + timeoutMs
-        while (auth.currentUser == null && System.currentTimeMillis() < end) delay(250L)
-        return auth.currentUser != null
-    }
-
-    private fun describe(e: Throwable?): String = e?.let { it.javaClass.simpleName + ":" + (it.message ?: "") } ?: ""
 
     private fun configureFirestore(db: FirebaseFirestore) {
         db.firestoreSettings = FirebaseFirestoreSettings.Builder()

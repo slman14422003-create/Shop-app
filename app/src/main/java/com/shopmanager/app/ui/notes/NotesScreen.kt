@@ -172,7 +172,7 @@ fun NotesScreen(
         // bar once, so only bottom+horizontal safe-area insets are kept
         // here to avoid double-padding a gap above the floating nav bar.
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         snackbarHost = { GlassSnackbarHost(snackbarHost) },
         topBar = {
             AppTopBar(

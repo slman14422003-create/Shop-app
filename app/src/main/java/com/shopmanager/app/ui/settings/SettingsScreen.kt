@@ -23,6 +23,16 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.ui.unit.IntOffset
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -512,6 +522,15 @@ fun SettingsScreen(
     }
 
     val topBarScroll = rememberAppTopBarScroll()
+    var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    BackHandler(enabled = settingsPage != null) { settingsPage = null }
+    val pageRtlSign = if (androidx.compose.ui.platform.LocalLayoutDirection.current ==
+        androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
+    val pageReduceMotion = MotionSpecs.reduceMotion()
+    val pagePushSpec: FiniteAnimationSpec<IntOffset> = MotionSpecs.navPushSpec()
+    val pagePopSpec: FiniteAnimationSpec<IntOffset> = MotionSpecs.navPopSpec()
+    val pageFadeSpec: FiniteAnimationSpec<Float> = MotionSpecs.contentTween()
+
     Scaffold(
         modifier = Modifier.nestedScroll(topBarScroll.connection),
         // الـ Scaffold الخارجي (NavHost) يحجز أصلاً مساحة الحواف السفلية/الجانبية،
@@ -519,10 +538,10 @@ fun SettingsScreen(
         contentWindowInsets = WindowInsets(0.dp),
         topBar = {
             AppTopBar(
-                title = "الإعدادات",
+                title = settingsPage?.title ?: "الإعدادات",
                 scroll = topBarScroll,
-                navigation = { AppTopBarBackButton(onBack) },
-                actions = listOf(TopBarAction(Icons.Outlined.Info, "حول التطبيق", onOpenAbout))
+                navigation = { AppTopBarBackButton({ if (settingsPage != null) settingsPage = null else onBack() }) },
+                actions = if (settingsPage == null) listOf(TopBarAction(Icons.Outlined.Info, "حول التطبيق", onOpenAbout)) else emptyList()
             )
         }
     ) { padding ->
@@ -530,6 +549,21 @@ fun SettingsScreen(
         // الأقسام (≈ 10 أقسام × AnimatedVisibility تدخل منفصل) دفعة واحدة عند
         // الفتح. LazyColumn يركّب فقط ما يظهر على الشاشة، وكل مجموعة عنصر
         // مستقل بمفتاح ثابت فلا تُعاد تركيبتها عند تغيّر حالة مجموعة أخرى.
+        AnimatedContent(
+            targetState = settingsPage,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                if (pageReduceMotion) fadeIn(pageFadeSpec) togetherWith fadeOut(pageFadeSpec)
+                else if (targetState != null) {
+                    (slideInHorizontally(pagePushSpec) { pageRtlSign * it } + fadeIn(pageFadeSpec)) togetherWith
+                        (slideOutHorizontally(pagePushSpec) { -pageRtlSign * (it * 0.3f).toInt() } + fadeOut(pageFadeSpec))
+                } else {
+                    (slideInHorizontally(pagePopSpec) { -pageRtlSign * (it * 0.3f).toInt() } + fadeIn(pageFadeSpec)) togetherWith
+                        (slideOutHorizontally(pagePopSpec) { pageRtlSign * it } + fadeOut(pageFadeSpec))
+                }
+            },
+            label = "settingsPage"
+        ) { page ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -538,13 +572,13 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // بطاقة الحساب العلوية (اسم التطبيق + شارة الإصدار)
-            item(key = "account", contentType = "card") {
+            if (page == null) item(key = "account", contentType = "card") {
                 SettingsAccountCard(name = "إدارة المحل", badge = "v${appVersion.name}")
             }
 
             // تنبيه تلقائي: يظهر فقط إذا تعذر تحميل البيانات من الخادم وتوجد
             // نسخة محلية يمكن العودة إليها (لا استرجاع صامت أبداً).
-            if ((debtsSyncError || materialsSyncError) && backups.isNotEmpty() && !dismissedServerErrorBanner) {
+            if (page == null && (debtsSyncError || materialsSyncError) && backups.isNotEmpty() && !dismissedServerErrorBanner) {
                 item(key = "serverBanner", contentType = "banner") {
                     GlassCard(
                         Modifier
@@ -580,10 +614,64 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "h_general", contentType = "header") {
-                SettingsSectionHeader("المظهر والعرض")
+            if (page == null) {
+                item(key = "cat_main", contentType = "group") {
+                    SettingsGroup {
+                        item(
+                            icon = Icons.Outlined.Palette,
+                            title = "المظهر والعرض",
+                            subtitle = "الألوان والسمة والعملة والأداء",
+                            onClick = { settingsPage = SettingsPage.APPEARANCE }
+                        )
+                        item(
+                            icon = Icons.Outlined.Lock,
+                            title = "الأمان والخصوصية",
+                            subtitle = "القفل والبصمة وإخفاء الأرقام",
+                            onClick = { settingsPage = SettingsPage.SECURITY }
+                        )
+                        item(
+                            icon = Icons.Outlined.Notifications,
+                            title = "الإشعارات",
+                            subtitle = if (notificationsEnabled) "مفعّلة" else "متوقفة",
+                            onClick = { settingsPage = SettingsPage.NOTIFICATIONS }
+                        )
+                    }
+                }
+                item(key = "cat_sync", contentType = "group") {
+                    SettingsGroup {
+                        item(
+                            icon = Icons.Outlined.MusicNote,
+                            title = "الأصوات والدردشة",
+                            subtitle = "نغمات الإشعارات والأذونات",
+                            onClick = { settingsPage = SettingsPage.SOUNDS }
+                        )
+                        item(
+                            icon = Icons.Outlined.Sync,
+                            title = "المزامنة والنسخ الاحتياطي",
+                            subtitle = "المزامنة والاستعادة والتصدير",
+                            onClick = { settingsPage = SettingsPage.SYNC }
+                        )
+                    }
+                }
+                item(key = "cat_app", contentType = "group") {
+                    SettingsGroup {
+                        item(
+                            icon = Icons.Outlined.SystemUpdate,
+                            title = "التطبيق",
+                            subtitle = "التحديثات والذاكرة المؤقتة",
+                            onClick = { settingsPage = SettingsPage.APP }
+                        )
+                        item(
+                            icon = Icons.Outlined.Apps,
+                            title = "المساعدة والمساعد",
+                            subtitle = "دليل الاستخدام والمساعد المحلي",
+                            onClick = { settingsPage = SettingsPage.HELP }
+                        )
+                    }
+                }
             }
 
+            if (page == SettingsPage.APPEARANCE) {
             // عام: وضع الألوان / العملة / الأداء — كل واحد يفتح ورقة اختيار
             item(key = "general", contentType = "group") {
                 SettingsGroup {
@@ -626,10 +714,9 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "h_security", contentType = "header") {
-                SettingsSectionHeader("الأمان والخصوصية")
             }
 
+            if (page == SettingsPage.SECURITY) {
             // الحماية
             item(key = "security", contentType = "group") {
                 SettingsGroup {
@@ -677,10 +764,9 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "h_notif", contentType = "header") {
-                SettingsSectionHeader("الإشعارات")
             }
 
+            if (page == SettingsPage.NOTIFICATIONS) {
             // الإشعارات
             item(key = "notifications", contentType = "group") {
                 SettingsGroup {
@@ -782,10 +868,9 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "h_sounds", contentType = "header") {
-                SettingsSectionHeader("الأصوات والدردشة")
             }
 
+            if (page == SettingsPage.SOUNDS) {
             // مدير أصوات الإشعارات والأذونات
             item(key = "notificationSounds", contentType = "group") {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpace6)) {
@@ -888,10 +973,9 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "h_sync", contentType = "header") {
-                SettingsSectionHeader("المزامنة والنسخ الاحتياطي")
             }
 
+            if (page == SettingsPage.SYNC) {
             // المزامنة
             item(key = "sync", contentType = "group") {
                 SettingsGroup {
@@ -998,10 +1082,9 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "h_app", contentType = "header") {
-                SettingsSectionHeader("التطبيق")
             }
 
+            if (page == SettingsPage.APP) {
             // التحديثات + الذاكرة المؤقتة
             item(key = "app", contentType = "group") {
                 SettingsGroup {
@@ -1030,10 +1113,9 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "h_help", contentType = "header") {
-                SettingsSectionHeader("المساعدة والمساعد")
             }
 
+            if (page == SettingsPage.HELP) {
             // بطاقة بحدّ خارجي (مكان "Want more Claude?") — دليل الاستخدام
             item(key = "guide", contentType = "card") {
                 SettingsPromoCard(
@@ -1053,6 +1135,8 @@ fun SettingsScreen(
                     onClick = onOpenAssistantSettings
                 )
             }
+            }
+        }
         }
     }
 
@@ -1262,4 +1346,16 @@ fun SettingsScreen(
             onDismiss = { showPerformanceSheet = false }
         )
     }
+}
+
+
+/** صفحات الإعدادات الفرعية: كل فئة تفتح صفحتها (قائمة فئات بأسلوب iOS). */
+private enum class SettingsPage(val title: String) {
+    APPEARANCE("المظهر والعرض"),
+    SECURITY("الأمان والخصوصية"),
+    NOTIFICATIONS("الإشعارات"),
+    SOUNDS("الأصوات والدردشة"),
+    SYNC("المزامنة والنسخ الاحتياطي"),
+    APP("التطبيق"),
+    HELP("المساعدة والمساعد")
 }

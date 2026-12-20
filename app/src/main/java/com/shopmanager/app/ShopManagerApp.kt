@@ -432,8 +432,8 @@ internal fun ShopManagerApp(
         // السهم ومع بقية التطبيق. الآن dirSign = -1 في RTL: الدفع من اليسار والسحب نحو اليسار.
         val dirSign = if (androidx.compose.ui.platform.LocalLayoutDirection.current ==
             androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
-        val pushSlideSpec: FiniteAnimationSpec<IntOffset> = tween(pushMs, easing = MotionSpecs.navEasing)
-        val popSlideSpec: FiniteAnimationSpec<IntOffset> = tween(popMs, easing = MotionSpecs.navEasing)
+        val pushSlideSpec: FiniteAnimationSpec<IntOffset> = MotionSpecs.navPushSpec()
+        val popSlideSpec: FiniteAnimationSpec<IntOffset> = MotionSpecs.navPopSpec()
         val navFadeSpec: FiniteAnimationSpec<Float> = tween(pushMs, easing = MotionSpecs.navEasing)
         val popFadeSpec: FiniteAnimationSpec<Float> = tween(popMs, easing = MotionSpecs.navEasing)
         val navSlidePx = with(LocalDensity.current) { MotionSpecs.navSlideDp.dp.roundToPx() }
