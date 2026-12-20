@@ -1,19 +1,9 @@
 rules_version = '2';
 
-// قواعد Firestore المتقدمة — تطبيق إدارة المحل (مشروع shop-app-6d35e).
-//
-// الحماية: كل قراءة/كتابة/حذف تتطلب مستخدماً مسجّلاً (Anonymous Auth من التطبيق)، مع
-// قائمة حقول مسموحة لكل مجموعة، وفحص الأنواع والأحجام، ومنع تعديل الحقول الثابتة،
-// وقيود زمنية على أحداث الذكاء، ومنع كل ما عدا ذلك.
-// للحماية الأقوى (حساب المحل بالبريد): غيّر signedIn() إلى
-//   request.auth != null && request.auth.token.email in ['بريد-المحل']
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
-
-
-    // ───────────── دوال مساعدة ─────────────
 
     function reqStr(d, f, min, max) {
       return f in d && d[f] is string && d[f].size() >= min && d[f].size() <= max;
@@ -30,12 +20,10 @@ service cloud.firestore {
     function optBool(d, f) {
       return !(f in d) || d[f] is bool;
     }
-    // الحقول التي تغيّرت فعلاً في هذا التعديل (لا تعتمد على حقول قديمة في الوثيقة).
     function changedOnly(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
     }
 
-    // ───────────── الديون: العملاء ─────────────
     match /persons/{id} {
       allow read: if signedIn();
       allow delete: if signedIn();
@@ -62,7 +50,6 @@ service cloud.firestore {
                             && request.resource.data.installments.size() <= 60));
     }
 
-    // ───────────── الديون: القيود ─────────────
     match /debts/{id} {
       allow read: if signedIn();
       allow delete: if signedIn();
@@ -73,23 +60,15 @@ service cloud.firestore {
                     && optStr(request.resource.data, 'date', 40)
                     && optStr(request.resource.data, 'note', 2000)
                     && reqNum(request.resource.data, 'createdAt', 0, 9999999999999);
-      // personId و createdAt ثابتان: لا يُنقل دين لعميل آخر ولا يتغير تاريخ إنشائه.
       allow update: if signedIn() && changedOnly(['amount', 'date', 'note'])
                     && reqNum(request.resource.data, 'amount', -1000000000000, 1000000000000)
                     && optStr(request.resource.data, 'date', 40)
                     && optStr(request.resource.data, 'note', 2000);
     }
 
-    // ───────────── سجل عمليات الديون ─────────────
-    // مستند واحد لكل عملية، يُنشأ ولا يُعدَّل أبداً.
-    //  - device : "uuid|اسم الجهاز" نص حتى 100 حرف (النسخ القديمة تكتب uuid فقط، مقبول).
-    //  - ts     : اختياري؛ إن وُجد يجب أن يساوي وقت الخادم تماماً (FieldValue.serverTimestamp)
-    //             فلا يستطيع جهاز بساعة خاطئة تزوير ترتيب السجل. النسخ القديمة بلا ts مقبولة.
-    //  - kind   : القائمة المغلقة أدناه (SCHEDULE جديد = تحديث موعد/أقساط).
-    // ملاحظة توافق: أي نسخة قديمة من التطبيق ما زالت تكتب بنجاح لأن الحقول الجديدة اختيارية.
     match /debt_activity/{id} {
       allow read: if signedIn();
-      allow delete: if signedIn(); // زر "مسح السجل"
+      allow delete: if signedIn();
       allow create: if signedIn() && request.resource.data.keys().hasOnly(['kind', 'person', 'amount', 'note', 'device', 'createdAt', 'ts'])
                     && request.resource.data.keys().hasAll(['kind', 'person', 'createdAt'])
                     && request.resource.data.kind in
@@ -100,10 +79,9 @@ service cloud.firestore {
                     && optNum(request.resource.data, 'amount', -1000000000000, 1000000000000)
                     && reqNum(request.resource.data, 'createdAt', 0, 9999999999999)
                     && (!('ts' in request.resource.data) || request.resource.data.ts == request.time);
-      allow update: if false; // السجل لا يُعدَّل
+      allow update: if false;
     }
 
-    // ───────────── المواد: قائمة النواقص ─────────────
     match /spices_final_v12/{id} {
       allow read: if signedIn();
       allow delete: if signedIn();
@@ -203,11 +181,6 @@ service cloud.firestore {
                     && optStr(request.resource.data, 'group', 80);
     }
 
-    // ───────────── أحداث الذكاء المحلي المشتركة ─────────────
-    // t: a إضافة | r صارت متوفرة | e موجودة | s تخطّي | i أهمية | m إعادة تسمية.
-    // الأحداث لا تُعدَّل. الوقت يجب أن يكون معقولاً مقارنةً بوقت الخادم (لا أحداث من المستقبل
-    // ولا أقدم من 400 يوماً)، ومعرّف الوثيقة بصيغة التطبيق الحتمية فتكرار الحدث لا يضاعفه.
-    // الحذف مسموح فقط للأحداث الأقدم من 390 يوماً (التنظيف الدوري) فلا يمكن مسح التعلّم.
     match /ai_events/{id} {
       allow read: if signedIn();
       allow create: if signedIn() && id.matches('[0-9]+_[a-z]_[0-9a-f]+_[0-9]+')
@@ -229,7 +202,6 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.ts < request.time.toMillis() - 33696000000;
     }
 
-    // ───────────── الملاحظات ─────────────
     match /important_notes/{id} {
       allow read: if signedIn();
       allow delete: if signedIn();
@@ -256,14 +228,10 @@ service cloud.firestore {
                     && optBool(request.resource.data, 'isDone');
     }
 
-    // ───────────── الإعدادات ─────────────
-    // config/*: مغلق بالكامل. كلمة مرور المسؤول صارت في Firebase Authentication
-    // ولا يوجد أي سر داخل Firestore.
     match /config/{doc} {
       allow read, write: if false;
     }
 
-    // app_config/update: مفتاح "إظهار التحديث الاختياري" يكتبه التطبيق من لوحة المسؤول.
     match /app_config/{doc} {
       allow read: if signedIn();
       allow create, update: if signedIn() && doc == 'update'
@@ -272,7 +240,6 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // أي مجموعة أخرى مرفوضة.
     match /{document=**} {
       allow read, write: if false;
     }
