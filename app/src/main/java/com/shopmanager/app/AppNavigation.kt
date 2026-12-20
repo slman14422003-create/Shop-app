@@ -1,6 +1,7 @@
 package com.shopmanager.app
 
 import androidx.compose.animation.AnimatedContentScope
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -90,6 +91,9 @@ internal fun NavGraphBuilder.screen(
             animationSpec = MotionSpecs.navPushSpec(),
             label = "navDim"
         )
+        if (opaque) {
+            BackHandler(enabled = current?.id == entry.id) { navController.safePopBackStack() }
+        }
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val shadowPx = with(androidx.compose.ui.platform.LocalDensity.current) { 18.dp.toPx() }
         val bg = MaterialTheme.colorScheme.background

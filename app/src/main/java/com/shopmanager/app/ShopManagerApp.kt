@@ -62,6 +62,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import com.shopmanager.app.data.notifications.NotificationAction
@@ -496,6 +497,12 @@ internal fun ShopManagerApp(
             }
         ) {
             screen(navController, ROUTE_MAIN_PAGER, opaque = false) {
+                var pagerWarm by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    androidx.compose.runtime.snapshotFlow { navMotionActive.value }.first { !it }
+                    kotlinx.coroutines.delay(350)
+                    pagerWarm = true
+                }
                 
                 // One shared surface for Home, Debts, Materials, and Notes —
                 // `userScrollEnabled = false` below means the user can never
@@ -527,7 +534,7 @@ internal fun ShopManagerApp(
                     // عالافتراضي (0) لتفادي أي عبء compose/ذاكرة إضافي مو
                     // ضروري - نفس منطق "دعم الوضعين" اللي يحدد isLowTierForPager
                     // نفسها فوق.
-                    beyondViewportPageCount = if (isLowTierForPager) 0 else 3,
+                    beyondViewportPageCount = if (isLowTierForPager || !pagerWarm) 0 else 3,
                     // REMOVED ("ميزة التنقل بين الشاشات الغيها"): no
                     // finger-drag between tabs anymore — see the class-level
                     // FIX/REMOVED comment above this composable() block.
