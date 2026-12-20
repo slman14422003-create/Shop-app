@@ -72,6 +72,8 @@ fun AppSplashScreen(modifier: Modifier = Modifier, motion: LogoMotion = LogoMoti
     val cs = MaterialTheme.colorScheme
     val brand = LocalBrandGradientColors.current
     val themed = com.shopmanager.app.ui.theme.AppColorThemeState.current
+    val splashCtx = androidx.compose.ui.platform.LocalContext.current
+    val splashIconRes = remember { com.shopmanager.app.ui.common.AppIconManager.current(splashCtx).splashRes }
     val themeAccent = com.shopmanager.app.ui.theme.LocalThemeAccent.current
     val brandA = if (themed == com.shopmanager.app.ui.theme.AppColorTheme.CLASSIC) brand.first() else themeAccent
     val brandB = if (themed == com.shopmanager.app.ui.theme.AppColorTheme.CLASSIC) brand.last() else themeAccent.copy(alpha = 0.7f)
@@ -159,7 +161,7 @@ fun AppSplashScreen(modifier: Modifier = Modifier, motion: LogoMotion = LogoMoti
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(themed.splashMarkRes),
+                        painter = painterResource(splashIconRes),
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
