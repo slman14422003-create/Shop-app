@@ -29,37 +29,31 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 
-/**
- * STABILITY FIX: a fast double-tap on a back arrow (or back arrow + system
- * back together) used to call popBackStack() twice. The second call popped
- * the start destination (the main pager) off the stack and left the NavHost
- * empty - a blank screen with no way out but killing the app. This only pops
- * while there is still a screen below the current one.
- */
-internal fun androidx.navigation.NavController.safePopBackStack(force: Boolean = false) {
-    if (previousBackStackEntry == null) return
-    // FIX: ضغطتان سريعتان على سهم الرجوع أثناء انتقال الرجوع نفسه كانتا تسحبان شاشتين معاً في مكدس
-    // أعمق من اثنتين (إعدادات ← حول ← الخصوصية) وتقطعان الحركة. الآن لا نسحب إلا والشاشة الحالية
-    // مستقرة (RESUMED). force=true فقط للخروج التلقائي من شاشة فارغة (عميل محذوف) قد لا تكون استقرت بعد.
-    if (!force) {
-        val state = currentBackStackEntry?.lifecycle?.currentState
-        if (state != null && state != androidx.lifecycle.Lifecycle.State.RESUMED) return
-    }
-    popBackStack()
-}
+private const val POP_GUARD_MS = 250L
 
-// حاجز التنقل المزدوج (مأخوذ من تطبيق الملاحظات: SmoothActivity.isDuplicateNavigation): ضغطتان
-// سريعتان على نفس الصف/الزر كانتا تدفعان الشاشة مرتين فتتراكم نسختان وينقطع الانتقال. الآن تُتجاهل
-// الثانية إن جاءت خلال 550ms لنفس الوجهة أو أثناء تشغيل انتقال سابق (المدخل الحالي ليس RESUMED).
+private const val NAV_SAME_ROUTE_GUARD_MS = 350L
+
+private const val NAV_ANY_ROUTE_GUARD_MS = 120L
+
 internal var lastNavRoute = ""
 
 internal var lastNavAt = 0L
 
+internal var lastPopAt = 0L
+
+internal fun androidx.navigation.NavController.safePopBackStack(force: Boolean = false) {
+    if (previousBackStackEntry == null) return
+    val now = android.os.SystemClock.uptimeMillis()
+    if (!force && now - lastPopAt < POP_GUARD_MS) return
+    lastPopAt = now
+    popBackStack()
+}
+
 internal fun androidx.navigation.NavController.safeNavigate(route: String) {
     val now = android.os.SystemClock.uptimeMillis()
-    if (route == lastNavRoute && now - lastNavAt < 550L) return
-    val state = currentBackStackEntry?.lifecycle?.currentState
-    if (state != null && state != androidx.lifecycle.Lifecycle.State.RESUMED) return
+    val window = if (route == lastNavRoute) NAV_SAME_ROUTE_GUARD_MS else NAV_ANY_ROUTE_GUARD_MS
+    if (now - lastNavAt < window) return
+    if (currentDestination?.route == route) return
     lastNavRoute = route
     lastNavAt = now
     navigate(route)

@@ -115,7 +115,7 @@ fun AnchoredPopupMenu(
     Popup(
         popupPositionProvider = provider,
         onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = true)
+        properties = PopupProperties(focusable = expanded)
     ) {
         Surface(
             modifier = modifier.graphicsLayer {
