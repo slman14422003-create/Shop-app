@@ -271,12 +271,13 @@ fun DebtsScreen(
                 state.persons.associate { it.id to maxOf(latest[it.id] ?: 0L, it.createdAt) }
             }
             val statuses = statusesState.value ?: emptyMap()
-            val groupsComputed = remember(searched, statusesState.value, filter, sort, lastActivityState.value) {
+            val groupsState = com.shopmanager.app.ui.common.rememberComputed(searched, statusesState.value, filter, sort, lastActivityState.value) {
                 val st = statusesState.value
                 val la = lastActivityState.value
-                if (st == null || la == null) null else buildDebtGroups(searched, st, filter, sort, la, System.currentTimeMillis())
+                if (st == null || la == null) emptyList<DebtGroup>() else buildDebtGroups(searched, st, filter, sort, la, System.currentTimeMillis())
             }
-            val chipCounts = remember(state.persons, statuses, lastActivityState.value) {
+            val groupsComputed = if (statusesState.value == null || lastActivityState.value == null) null else groupsState.value
+            val chipCountsState = com.shopmanager.app.ui.common.rememberComputed(state.persons, statuses, lastActivityState.value) {
                 val m = HashMap<DebtFilter, Int>()
                 m[DebtFilter.ALL] = state.persons.size
                 val la = lastActivityState.value ?: emptyMap()
@@ -294,6 +295,7 @@ fun DebtsScreen(
                 }
                 m
             }
+            val chipCounts: Map<DebtFilter, Int> = chipCountsState.value ?: emptyMap()
             val groupsReady = statusesState.value != null && lastActivityState.value != null && groupsComputed != null
             val groups = groupsComputed ?: emptyList()
             // الملخص يتبع الفلتر/البحث الحاليين حتى يظهر أثر الفلتر فوراً.

@@ -4,7 +4,6 @@ import com.shopmanager.app.data.performance.MotionSpecs
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.os.Build
 import androidx.compose.animation.core.Animatable
@@ -218,10 +217,7 @@ object Flash {
 @Composable
 fun FlashHost(modifier: Modifier = Modifier) {
     val msg = Flash.current
-    val ctx = LocalContext.current
-    val reduce = remember { 
-        runCatching { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0f }.getOrDefault(false)
-    }
+    val reduce = MotionSpecs.reduceMotion()
     Box(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
         if (msg != null) key(msg.session) { PillSession(msg, reduce) }
     }

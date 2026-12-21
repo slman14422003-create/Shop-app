@@ -153,7 +153,6 @@ class MainActivity : FragmentActivity() {
         // visible dividing line.
         WindowCompat.setDecorFitsSystemWindows(window, false)
         registerThermalListener()
-        com.shopmanager.app.data.chat.ChatImageCodec.configure(applicationContext)
 
         val splashStartTime = System.currentTimeMillis()
         com.shopmanager.app.assistant.SharedAssistantEngine.warmUpAsync()
@@ -190,7 +189,6 @@ class MainActivity : FragmentActivity() {
         // freeze background work the moment the app isn't open - see
         // BatteryOptimizationHelper. Never shown more than once per
         // install and never blocks anything else in onCreate.
-        BatteryOptimizationHelper.maybeRequest(this)
 
         // PERF FIX (startup jitter): all of Firebase init, notification
         // channel setup, device-tier detection (disk read), and scheduling
@@ -212,6 +210,7 @@ class MainActivity : FragmentActivity() {
             var tier = PerformanceTier.LOW
             var heavy = false
             try {
+                runCatching { com.shopmanager.app.data.chat.ChatImageCodec.configure(applicationContext) }
                 runCatching { FirebaseModule.init(applicationContext) }
                 runCatching { NotificationHelper.ensureChannels(applicationContext) }
 
@@ -307,13 +306,18 @@ class MainActivity : FragmentActivity() {
             }
             // "تلقائي" فقط: إن رُصد تقطع فعلي في الإطارات على هذا الجهاز نزلنا بالمستوى خطوة
             // (ويُحفظ الحكم). المنخفض لا يحتاج رصداً، والاختيار اليدوي (مرتفع/منخفض) لا يُمَس.
+            var jankStepped by remember { mutableStateOf(false) }
+            val onSustainedJank: () -> Unit = {
+                if (!jankStepped) {
+                    jankStepped = true
+                    detectedTier = DevicePerformance.stepDown(detectedTier)
+                }
+            }
             androidx.compose.runtime.DisposableEffect(isReady, performancePreference, detectedTier) {
                 val stop = if (isReady && performancePreference == PerformanceMode.AUTO &&
                     detectedTier != PerformanceTier.LOW
                 ) {
-                    com.shopmanager.app.data.performance.JankMonitor.startStartupGuard(window) {
-                        detectedTier = DevicePerformance.downgradeCachedTier(applicationContext)
-                    }
+                    com.shopmanager.app.data.performance.JankMonitor.startStartupGuard(window) { onSustainedJank() }
                 } else null
                 onDispose { stop?.invoke() }
             }
@@ -334,6 +338,12 @@ class MainActivity : FragmentActivity() {
             // above. From here on AppSplashScreen below is what the person
             // actually sees while the background init finishes.
             LaunchedEffect(Unit) { composeSplashAttached = true }
+            LaunchedEffect(isReady) {
+                if (isReady) {
+                    delay(2500)
+                    BatteryOptimizationHelper.maybeRequest(this@MainActivity)
+                }
+            }
 
             // "دعم كثافات الشاشة (DPI) بشكل أفضل": هذا التطبيق يستخدم dp/sp
             // في كل مكان أصلاً، لذا يتوسّع تلقائيًا بشكل سليم عبر كل
@@ -473,10 +483,12 @@ class MainActivity : FragmentActivity() {
                             CompositionLocalProvider(
                                 LocalPerformanceTier provides performanceTier,
                                 LocalRefreshRateHz provides refreshHz,
+                                com.shopmanager.app.data.performance.LocalReduceMotion provides
+                                    (systemMotionLimit == com.shopmanager.app.data.performance.SystemMotionLimit.ANIMATIONS_OFF),
                                 com.shopmanager.app.data.performance.LocalHeavyFx provides heavyFx,
                                 com.shopmanager.app.data.performance.LocalScrollJankReporter provides (
                                     if (performancePreference == PerformanceMode.AUTO && detectedTier != PerformanceTier.LOW)
-                                        ({ detectedTier = DevicePerformance.downgradeCachedTier(applicationContext) })
+                                        onSustainedJank
                                     else null
                                 ),
                                 // LOW: بلا تأثير الشدّ/التوهج عند آخر القائمة (shader يُرسم كل إطار أثناء السحب).
@@ -659,6 +671,10 @@ class MainActivity : FragmentActivity() {
         // RUNNING_LOW (10) وما فوقه: نُفرغ كاشات الصور ونُنزل المستوى مؤقتاً إلى LOW في وضع «تلقائي».
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             com.shopmanager.app.data.performance.BitmapCaches.evictAll()
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW &&
+            level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        ) {
             memoryLow = true
             memoryLowJob?.cancel()
             memoryLowJob = lifecycleScope.launch {
@@ -729,7 +745,14 @@ class MainActivity : FragmentActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun currentDisplayHz(): Float = windowManager.defaultDisplay?.refreshRate?.takeIf { it > 0f } ?: 60f
+    private fun currentDisplayHz(): Float {
+        val hz = windowManager.defaultDisplay?.refreshRate?.takeIf { it > 0f } ?: 60f
+        return when {
+            hz >= 105f -> 120f
+            hz >= 80f -> 90f
+            else -> 60f
+        }
+    }
 
     /**
      * الأداء القوي → أقرب وضع إلى 90Hz، الاقتصادي → 60Hz (انظر [RefreshRatePolicy]).

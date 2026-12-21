@@ -208,7 +208,7 @@ object DevicePerformance {
     private const val KEY_TIER = "performance_tier"
     private const val KEY_DETECTION_VERSION = "performance_tier_version"
     // ارفع هذا الرقم كلما تغيّر منطق [currentDeviceInfo].
-    private const val CURRENT_DETECTION_VERSION = 7
+    private const val CURRENT_DETECTION_VERSION = 8
 
     private const val LOW_RAM_THRESHOLD_MB = 3072L
     // OpenGL ES 3.0 = 0x30000 (النسخة الرئيسية في أعلى 16 بت).
@@ -270,7 +270,7 @@ object DevicePerformance {
         val veryOld = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P
         // شاشة 60Hz أو أقل على جهاز قديم/محدود: ميزانية الإطار 16.6ms فقط.
         val slowDisplay = maxDisplayHz(context) in 1f..61f
-        val oldOrLimited = Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q || totalRamMb in 1..4600L || cores in 1..6
+        val oldOrLimited = Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q || totalRamMb in 1..4600L
         val maxHz = maxDisplayHz(context)
         // جهاز قادر لكن شاشته 60Hz: MEDIUM (حركة غنية بلا مؤثرات ثقيلة)؛ 90Hz+ يبقى HIGH.
         val tier = when {
@@ -301,19 +301,9 @@ object DevicePerformance {
         return tier
     }
 
-    /** ينزل بالتصنيف المخزَّن خطوة واحدة (HIGH ← MEDIUM ← LOW) حين يرصد [JankMonitor] تقطعاً فعلياً. يُعيد المستوى الجديد. */
-    fun downgradeCachedTier(context: Context): PerformanceTier {
-        val current = detectTier(context)
-        val next = when (current) {
-            PerformanceTier.HIGH -> PerformanceTier.MEDIUM
-            else -> PerformanceTier.LOW
-        }
-        if (next == current) return current
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_TIER, next.name)
-            .putInt(KEY_DETECTION_VERSION, CURRENT_DETECTION_VERSION)
-            .apply()
-        return next
+    fun stepDown(current: PerformanceTier): PerformanceTier = when (current) {
+        PerformanceTier.HIGH -> PerformanceTier.MEDIUM
+        else -> PerformanceTier.LOW
     }
 
     /** يمسح التصنيف المخزَّن ليُقاس من جديد (زر "إعادة فحص أداء الجهاز"). */
@@ -344,7 +334,7 @@ object RefreshRatePolicy {
 
     fun apply(window: Window, display: Display?, tier: PerformanceTier, active: Boolean) {
         if (Build.VERSION.SDK_INT >= 35) {
-            applyFrameRate(window, tier, active)
+            applyFrameRate(window, tier)
             clearLegacyPreference(window)
         } else {
             applyLegacy(window, display, tier, active)
@@ -353,11 +343,10 @@ object RefreshRatePolicy {
 
     /** أندرويد 15+: تلميح معدل الإطارات على الـ decorView فقط. */
     @androidx.annotation.RequiresApi(35)
-    private fun applyFrameRate(window: Window, tier: PerformanceTier, active: Boolean) {
+    private fun applyFrameRate(window: Window, tier: PerformanceTier) {
         val wanted = when {
             tier == PerformanceTier.LOW -> LOW_TARGET_HZ
-            active -> View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
-            else -> View.REQUESTED_FRAME_RATE_CATEGORY_NORMAL
+            else -> View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
         }
         runCatching {
             val v = window.decorView
@@ -550,13 +539,15 @@ object PerformanceRuntime {
 
 /** يُوفَّر مرة واحدة قرب جذر الشجرة (MainActivity)؛ الافتراضي HIGH كي تعرض المعاينات
  * وأي شيء خارج الموفّر الواجهة الكاملة. */
-val LocalPerformanceTier = staticCompositionLocalOf { PerformanceTier.HIGH }
+val LocalPerformanceTier = androidx.compose.runtime.compositionLocalOf { PerformanceTier.HIGH }
 
 /** true فقط على جهاز RAM ≥ 6GB و≥ 8 أنوية ([DevicePerformance.isHeavyFx]). الضبابية تتطلب HIGH + هذا. */
 val LocalHeavyFx = staticCompositionLocalOf { false }
 
 /** معدل تحديث الشاشة الحالي (Hz) كما يراه التطبيق؛ تقرؤه حركات التطبيق لتضبط سرعتها. */
-val LocalRefreshRateHz = staticCompositionLocalOf { 60f }
+val LocalRefreshRateHz = androidx.compose.runtime.compositionLocalOf { 60f }
+
+val LocalReduceMotion = androidx.compose.runtime.compositionLocalOf<Boolean?> { null }
 
 /**
  * الحركات اللانهائية (شعارات، هيكل تحميل، سبلاش، مؤشرات دوّارة) تعمل فقط حين يكون المستوى HIGH
@@ -828,10 +819,12 @@ object MotionSpecs {
     /** True when the system animation scale is set to 0 (remove animations). */
     @Composable
     fun reduceMotion(): Boolean {
+        val provided = LocalReduceMotion.current
+        if (provided != null) return provided
         val ctx = LocalContext.current
         return remember {
             runCatching {
-                Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+                Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0f
             }.getOrDefault(false)
         }
     }
@@ -985,10 +978,10 @@ fun Modifier.listItemEntrance(index: Int, maxAnimated: Int = MAX_ANIMATED_INDEX)
     val maxIndex = minOf(maxAnimated, if (tier == PerformanceTier.LOW) 3 else MAX_ANIMATED_INDEX)
     val slowDisplay = LocalRefreshRateHz.current < 61f && tier == PerformanceTier.LOW
     val reduce = MotionSpecs.reduceMotion() || slowDisplay
-    val played = rememberSaveable { mutableStateOf(false) }
+    val played = if (index <= maxIndex) rememberSaveable { mutableStateOf(false) } else null
     // تُحسب مرة واحدة عند دخول هذا الصف التركيب (لا تتغير بعدها) — وهذا ما
     // يجعل الشرط أدناه ثابتاً ولا يقطع الحركة حين نكتب played = true.
-    val shouldAnimate = remember { !reduce && !played.value && index <= maxIndex }
+    val shouldAnimate = remember { !reduce && played != null && !played.value && index <= maxIndex }
     val progress = remember { Animatable(if (shouldAnimate) 0f else 1f) }
     // تعلّمناها من تطبيق الملاحظات (Motion.enter: LAYER_TYPE_NONE عند انتهاء الحركة): graphicsLayer
     // يُبقي RenderNode/طبقة لكل صف حتى بعد انتهاء حركته. هنا يُزال المُعدِّل كلياً بعد الانتهاء،
@@ -999,7 +992,7 @@ fun Modifier.listItemEntrance(index: Int, maxAnimated: Int = MAX_ANIMATED_INDEX)
 
     if (shouldAnimate) {
         LaunchedEffect(Unit) {
-            played.value = true
+            played?.value = true
             val staggerMs = index.coerceAtMost(8) * staggerStepMs
             if (staggerMs > 0) delay(staggerMs)
             progress.animateTo(1f, animationSpec = tween(durationMs, easing = MotionSpecs.claudeEasing))
