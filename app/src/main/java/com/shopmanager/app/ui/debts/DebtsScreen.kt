@@ -401,8 +401,8 @@ fun DebtsScreen(
                     item(key = "stats") { StatsRow(shownPersons, shownDebts, shownAmount, shownCredit) }
                     groups.forEach { group ->
                         val collapsible = filter == DebtFilter.ALL
-                        // افتراضياً: كل شي مطوي، إلا «اليوم» و«لاحقاً» فهم دايماً موسّعين.
-                        val defaultExpanded = group.bucket == DebtBucket.TODAY || group.bucket == DebtBucket.LATER
+                        // افتراضياً: كل شي مطوي، إلا «اليوم» و«هالأسبوع» فهم دايماً موسّعين («لاحقاً» تبقى مطوية).
+                        val defaultExpanded = group.bucket == DebtBucket.TODAY || group.bucket == DebtBucket.THIS_WEEK
                         val expanded = !collapsible || (groupExpanded[group.bucket.name] ?: defaultExpanded)
                         stickyHeader(key = "header_${group.bucket.name}", contentType = "header") {
                             GroupHeader(

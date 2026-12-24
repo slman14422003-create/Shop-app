@@ -132,6 +132,10 @@ object DebtActivityLog {
         )
     }
 
+    /** آخر قائمة وصلت في هذه الجلسة؛ تُستخدم كقيمة أولية لشاشة العميل كي لا تبدأ فارغة ثم تقفز. */
+    @Volatile private var lastList: List<Entry>? = null
+    fun lastKnown(): List<Entry> = lastList ?: emptyList()
+
     /** الأحدث أولاً، لحظي. يُغلق بخطأ إن رُفضت القراءة (مثلاً القواعد غير منشورة). */
     fun listen(context: Context): Flow<List<Entry>> = callbackFlow {
         FirebaseModule.init(context)
@@ -148,6 +152,7 @@ object DebtActivityLog {
                     ?.mapNotNull { it.toEntry(me) }
                     ?.sortedByDescending { it.time }
                     ?: emptyList()
+                lastList = list
                 trySend(list)
             }
         awaitClose { registration.remove() }

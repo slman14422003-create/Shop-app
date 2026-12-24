@@ -8,6 +8,7 @@ import com.shopmanager.app.ui.common.tierAnimateItem
 import com.shopmanager.app.data.materials.level
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.Folder
@@ -258,7 +259,8 @@ internal fun MaterialsList(
         Modifier.fillMaxSize(),
         state = listState,
         contentPadding = PaddingValues(start = AppScreenPadding, end = AppScreenPadding, top = AppSpace2, bottom = bottomClearance),
-        verticalArrangement = Arrangement.spacedBy(AppGroupGap)
+        // صفوف المواد متصلة ببعضها بلا فراغ أسود بينها؛ الفراغ القديم (AppGroupGap) أُضيف يدوياً لباقي العناصر.
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         // ملخّص القائمة (الأوزان + إجمالي السعر) وعنوانها: أول عنصرين في القائمة
         // نفسها فيتمرّران معها. يتبعان القائمة المعروضة (يتغيّران مع البحث).
@@ -271,7 +273,7 @@ internal fun MaterialsList(
                     overallWeights = if (listTab == 2) null else ready[2] as MaterialsWeightSummary,
                     overallPrices = if (listTab == 2) null else ready[3] as MaterialsPriceSummary,
                     animate = animateSummary,
-                    modifier = Modifier.padding(bottom = AppSpaceXs)
+                    modifier = Modifier.padding(bottom = AppSpaceXs + AppGroupGap)
                 )
             }
         }
@@ -283,7 +285,7 @@ internal fun MaterialsList(
                 regularCount = regularItems.size,
                 allCount = materials.size,
                 onSelect = { listTab = it },
-                modifier = Modifier.padding(bottom = AppSpaceXs),
+                modifier = Modifier.padding(bottom = AppSpaceXs + AppGroupGap),
                 onClearAll = onClearAll
             )
         }
@@ -303,7 +305,7 @@ internal fun MaterialsList(
                 item(key = "section_$group", contentType = "sectionHeader") {
                     AppSectionTitle(
                         text = "$group (${list.size})",
-                        modifier = Modifier.padding(top = AppSpaceSm, bottom = 2.dp)
+                        modifier = Modifier.padding(top = AppSpaceSm + AppGroupGap, bottom = 2.dp + AppGroupGap)
                     )
                 }
             } else if (showSectionHeaders) {
@@ -311,7 +313,7 @@ internal fun MaterialsList(
                     ShortageSectionHeader(
                         name = group,
                         count = list.size,
-                        modifier = Modifier.padding(top = AppSpaceSm, bottom = 2.dp)
+                        modifier = Modifier.padding(top = AppSpaceSm + AppGroupGap, bottom = 2.dp + AppGroupGap)
                     )
                 }
             }
@@ -355,7 +357,8 @@ internal fun MaterialsList(
                 ) {
                     SwipeableMaterialRow(
                         material = m,
-                        shape = groupedRowShape(rowIndex, shown.lastIndex),
+                        shape = connectedRowShape(rowIndex, shown.lastIndex),
+                        showDivider = rowIndex != shown.lastIndex,
                         onEdit = { onEdit(m) },
                         onDelete = { onDelete(m) },
                         onToggleImportant = { onToggleImportant(m) },
@@ -368,7 +371,7 @@ internal fun MaterialsList(
         if (canReorder && materials.size > 1) {
             item(key = "reorderFooter", contentType = "reorderFooter") {
                 Column(
-                    Modifier.fillMaxWidth().padding(top = AppSpaceSm),
+                    Modifier.fillMaxWidth().padding(top = AppSpaceSm + AppGroupGap),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     AppFootnote("اضغط مطولاً على أي مادة وحرّكها لترتّبها كما تريد")
@@ -425,10 +428,18 @@ private fun ShortageSectionHeader(name: String, count: Int, modifier: Modifier =
     }
 }
 
+/** صفوف متصلة: زوايا كبيرة فقط في أعلى أول صف وأسفل آخر صف، وبين الصفوف حد مستقيم بلا شقوق سوداء. */
+private fun connectedRowShape(index: Int, lastIndex: Int): Shape {
+    val top = if (index == 0) com.shopmanager.app.ui.common.AppGroupLargeRadius else 0.dp
+    val bottom = if (index == lastIndex) com.shopmanager.app.ui.common.AppGroupLargeRadius else 0.dp
+    return androidx.compose.foundation.shape.RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
+}
+
 @Composable
 internal fun MaterialRow(
     material: Material,
     shape: Shape,
+    showDivider: Boolean = false,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onToggleImportant: () -> Unit,
@@ -456,9 +467,24 @@ internal fun MaterialRow(
             color = fill,
             shadowElevation = if (isDragging) 6.dp else 0.dp
         ) {
+            val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (showDivider && !isDragging) Modifier.drawBehind {
+                            // خط رفيع بين الصفوف يبدأ بعد الأيقونة (بدل الفراغ الأسود).
+                            val inset = 70.dp.toPx()
+                            val y = size.height - 0.5.dp.toPx()
+                            val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+                            drawLine(
+                                color = dividerColor,
+                                start = androidx.compose.ui.geometry.Offset(if (rtl) 0f else inset, y),
+                                end = androidx.compose.ui.geometry.Offset(if (rtl) size.width - inset else size.width, y),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                        } else Modifier
+                    )
                     .heightIn(min = 58.dp)
                     // الحذف بالسحب فقط (زر الحذف شُطب لأنه كان يُضغط بالخطأ).
                     .padding(start = AppSpace2, end = AppSpace2, top = 5.dp, bottom = 5.dp),
@@ -544,6 +570,7 @@ internal fun SwipeableMaterialRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onToggleImportant: () -> Unit,
+    showDivider: Boolean = false,
     linePrice: Double? = null,
     isDragging: Boolean = false,
     modifier: Modifier = Modifier
@@ -597,6 +624,7 @@ internal fun SwipeableMaterialRow(
             onEdit = onEdit,
             onDelete = onDelete,
             onToggleImportant = onToggleImportant,
+            showDivider = showDivider,
             isDragging = isDragging,
             linePrice = linePrice
         )

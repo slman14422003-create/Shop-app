@@ -128,7 +128,14 @@ fun PersonDetailScreen(
     // tore down and re-registered this customer's Firestore listener each time -
     // flicker, extra reads, wasted battery. Cached per customer id now.
     val debtsFlow = remember(person.id) { viewModel.debtsForPerson(person.id) }
-    val debts by debtsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    // PERF (لاج فتح التفاصيل): الديون محمّلة أصلاً في شاشة القائمة، فنبدأ منها مباشرة بدل قائمة فاضية؛
+    // هكذا لا يقفز الإجمالي من 0 ولا تظهر الصفوف بحركة أثناء انتقال الشاشة.
+    val seededDebts = remember(person.id) {
+        viewModel.uiState.value.debts
+            .filter { it.personId == person.id }
+            .sortedWith(compareByDescending<Debt> { it.createdAt }.thenByDescending { it.date })
+    }
+    val debts by debtsFlow.collectAsStateWithLifecycle(initialValue = seededDebts)
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbarHost = remember { SnackbarHostState() }
     var editingDebt by remember { mutableStateOf<Debt?>(null) }
@@ -183,7 +190,7 @@ fun PersonDetailScreen(
             ?: PersonStatus(DebtBucket.LATER, -1)
     }
     val activityEntries by remember { DebtActivityLog.listenRetrying(context) }
-        .collectAsStateWithLifecycle(initialValue = emptyList())
+        .collectAsStateWithLifecycle(initialValue = remember { DebtActivityLog.lastKnown() })
     val payments = remember(activityEntries, person.name) {
         activityEntries.filter {
             (it.kind == DebtActivityLog.Kind.PAID || it.kind == DebtActivityLog.Kind.PAID_ALL) && it.person == person.name
@@ -401,7 +408,8 @@ androidx.compose.foundation.layout.Box(Modifier.then(tierAnimateItem())) {
                         },
                         onDelete = { entry.debt?.let { deleteDebtTarget = it.id } },
                         onMarkPaid = { entry.debt?.let { payDebtTarget = it } },
-                        modifier = Modifier.listItemEntrance(index)
+                        // أول عرض بلا حركة (maxAnimated = -1)؛ الإضافات اللاحقة تتحرك عبر tierAnimateItem.
+                        modifier = Modifier.listItemEntrance(index, maxAnimated = -1)
                     )
                 }
 }
