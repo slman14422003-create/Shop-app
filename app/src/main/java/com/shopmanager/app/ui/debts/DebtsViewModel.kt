@@ -53,6 +53,22 @@ data class DebtsUiState(
 class DebtsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repo = DebtsRepository()
+
+    // طيّ/توسيع مجموعات الديون: يعيش هنا (وليس في remember داخل الشاشة) كي لا يضيع التوسيع
+    // عند التنقل بين الشاشات، لكنه يختفي عند إغلاق التطبيق فترجع كل المجموعات مطوية.
+    val expandedGroups = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+
+    // آخر عميل عدّلتَ عليه (يُحفظ حتى بعد إغلاق التطبيق) — مجموعة «لاحقاً» تبقى موسّعة
+    // إذا كان هو فيها.
+    private val uiPrefs = application.getSharedPreferences("debts_ui_state", android.content.Context.MODE_PRIVATE)
+    private val _lastEditedPersonId = MutableStateFlow(uiPrefs.getString("last_edited_person", null))
+    val lastEditedPersonId: StateFlow<String?> = _lastEditedPersonId
+
+    private fun noteEdited(personId: String?) {
+        if (personId.isNullOrBlank() || _lastEditedPersonId.value == personId) return
+        _lastEditedPersonId.value = personId
+        uiPrefs.edit().putString("last_edited_person", personId).apply()
+    }
     private val settings = SettingsRepository(application)
     // "ترابط بين الديون والملاحظات": يُستخدم فقط لفك ربط أي ملاحظة كانت
     // مرتبطة بعميل تم حذفه بالكامل - راجع deletePerson تحت وNotesRepository.
@@ -265,6 +281,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                             // listener could fire first and notify this same
                             // device about its own new debt.
                             repo.addDebt(existingPersonId, amount, date, note) { id -> markCreatedHere(id) }
+                            noteEdited(existingPersonId)
                             logActivity(DebtActivityLog.Kind.ADDED, name, amount)
                             _message.value = "\"$name\" موجود مسبقاً — تمت إضافة الدين لسجله"
                             InstantBackupWorker.requestNow(getApplication())
@@ -279,12 +296,14 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                     // instead of the returned value (which only settles once
                     // the whole batch is durably committed).
                     repo.addPerson(name, amount, date, note, phone ?: "") { id -> markCreatedHere(id) }
+                    noteEdited(repo.findPersonIdByName(name))
                     logChange("إضافة العميل \"$name\" بمبلغ ${Formatters.number(amount)}")
                     logActivity(DebtActivityLog.Kind.NEW_CUSTOMER, name, amount)
                     _message.value = "تم إضافة \"$name\""
                     InstantBackupWorker.requestNow(getApplication())
                 } else {
                     repo.updatePerson(existingId, name, amount, date, phone)
+                    noteEdited(existingId)
                     logChange("تعديل بيانات العميل \"$name\"")
                     logActivity(DebtActivityLog.Kind.EDITED, name)
                     _message.value = "تم تعديل العميل"
@@ -340,11 +359,13 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
                     // BUG FIXED (see DebtsRepository.addDebt): register via
                     // onIdAssigned, synchronously, before the write is sent.
                     repo.addDebt(personId, amount, date, note) { id -> markCreatedHere(id) }
+                    noteEdited(personId)
                     logChange("إضافة دين بمبلغ ${Formatters.number(amount)}")
                     logActivity(DebtActivityLog.Kind.ADDED, personNameOf(personId), amount)
                     _message.value = "تم إضافة الدين"
                 } else {
                     repo.updateDebt(existingId, amount, date, note)
+                    noteEdited(personId)
                     logChange("تعديل دين إلى ${Formatters.number(amount)}")
                     logActivity(DebtActivityLog.Kind.EDITED, personNameOf(personId), amount)
                     _message.value = "تم تعديل الدين"
@@ -388,6 +409,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
+            noteEdited(person.id)
             try {
                 repo.markAllDebtsAsPaid(person.id)
                 _undo.value = UndoAction { repo.restoreDebts(debtsSnapshot) }
@@ -432,6 +454,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
     fun payPartial(person: Person, amount: Double, note: String = "") {
         val debtsSnapshot = uiState.value.debts.filter { it.personId == person.id }
         viewModelScope.launch {
+            noteEdited(person.id)
             try {
                 var remaining = amount.coerceAtLeast(0.0)
                 val paidAmount = remaining
@@ -479,6 +502,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 repo.updateSchedule(person.id, dueDate, installments)
+                noteEdited(person.id)
                 logChange("تحديث موعد وأقساط العميل \"${person.name}\"")
                 logActivity(DebtActivityLog.Kind.SCHEDULE, person.name)
                 _message.value = "تم حفظ الموعد والأقساط"
@@ -497,6 +521,7 @@ class DebtsViewModel(application: Application) : AndroidViewModel(application) {
         val debtsSnapshot = uiState.value.debts.filter { it.personId == person.id }
         val previousInstallments = current.installments
         viewModelScope.launch {
+            noteEdited(person.id)
             try {
                 var remaining = minOf(installment.amount, debtsSnapshot.sumOf { it.amount }).coerceAtLeast(0.0)
                 val paidAmount = remaining

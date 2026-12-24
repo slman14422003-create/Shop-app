@@ -31,6 +31,8 @@ import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
@@ -106,6 +108,8 @@ internal fun MaterialsHeader(
     onSearchQueryChange: (String) -> Unit = {},
     pricesChangedCount: Int = 0,
     onShowPriceList: () -> Unit = {},
+    onAddNew: () -> Unit = {},
+    onOpenMissingFinder: () -> Unit = {},
     scroll: AppTopBarScroll? = null
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -123,6 +127,9 @@ internal fun MaterialsHeader(
             ),
             maxIcons = 4,
             actions = listOfNotNull(
+                // زرّا الإضافة وإيجاد المواد الناقصة بجانب البحث (نفس أيقونات التطبيق الموجودة).
+                TopBarAction(Icons.Filled.Add, if (tab == 0) "مادة جديدة" else "إضافة مادة", onAddNew),
+                TopBarAction(Icons.Default.AutoAwesome, "إيجاد المواد الناقصة", onOpenMissingFinder),
                 TopBarAction(Icons.Rounded.Share, "مشاركة", onShare),
                 if (tab == 1) TopBarAction(Icons.Default.PriceChange, "قائمة الأسعار", onShowPriceList) else null
             )
@@ -283,7 +290,7 @@ internal fun MaterialsList(
         if (visibleItems.isEmpty()) {
             item(key = "noImportant") {
                 Text(
-                    when (listTab) { 0 -> "لا توجد مواد هامة\nاضغط على النجمة بجانب أي مادة لتصير صفراء ثم حمراء"; else -> "لا توجد مواد هنا" },
+                    when (listTab) { 0 -> "لا توجد مواد هامة\nحدّد أهمية المادة من شاشة تعديلها"; else -> "لا توجد مواد هنا" },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium,
@@ -311,6 +318,8 @@ internal fun MaterialsList(
             val shown = if (reorder.overrideSection == group && reorder.overrideOrder.isNotEmpty()) {
                 orderedByIds(list, reorder.overrideOrder)
             } else list
+            // PERF: قائمة المعرّفات تُحسب مرة لكل مجموعة (كانت تُبنى من جديد لكل صف = O(n²)).
+            val shownIds = shown.map { it.id }
             itemsIndexed(
                 shown,
                 key = { _, m -> m.id },
@@ -318,7 +327,7 @@ internal fun MaterialsList(
             ) { rowIndex, m ->
                 val isDragging = reorder.draggedKey == m.id
                 val currentGroup by rememberUpdatedState(group)
-                val currentIds by rememberUpdatedState(shown.map { it.id })
+                val currentIds by rememberUpdatedState(shownIds)
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -451,8 +460,8 @@ internal fun MaterialRow(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 58.dp)
-                    // نهاية الصف: 4dp + 6dp هامش داخلي لمنطقة اللمس (48dp) = 10dp ثابتة حول زر الحذف (36dp).
-                    .padding(start = AppSpace2, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                    // الحذف بالسحب فقط (زر الحذف شُطب لأنه كان يُضغط بالخطأ).
+                    .padding(start = AppSpace2, end = AppSpace2, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val ringColor = if (material.level > 0) tone else MaterialTheme.colorScheme.outlineVariant
@@ -481,7 +490,7 @@ internal fun MaterialRow(
                     ) {
                         Icon(
                             if (material.level > 0) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                            contentDescription = when (material.level) { 0 -> "وضع كمادة هامة"; 1 -> "رفعها إلى هامة جداً"; else -> "إلغاء الأهمية" },
+                            contentDescription = if (material.level > 0) "إلغاء الأهمية" else "مادة عادية",
                             tint = if (material.level > 0) tone else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
@@ -517,32 +526,8 @@ internal fun MaterialRow(
                     text = material.quantityLabel(),
                     color = com.shopmanager.app.ui.common.pillColorForQuantity(material.quantity)
                 )
-                Spacer(Modifier.width(AppSpace2))
-                MaterialDeleteButton(onClick = onDelete)
             }
         }
-    }
-}
-
-/** زر الحذف الدائري (36dp): خلفية حمراء شفافة + أيقونة سلة، ومنطقة لمس 48dp بدون تكبير شكله. */
-@Composable
-private fun MaterialDeleteButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val danger = LocalSemanticColors.current.danger
-    Box(
-        modifier
-            .minimumInteractiveComponentSize()
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(danger.copy(alpha = 0.14f))
-            .clickable(role = Role.Button, onClickLabel = "حذف المادة", onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            Icons.Outlined.Delete,
-            contentDescription = "حذف المادة",
-            tint = danger,
-            modifier = Modifier.size(18.dp)
-        )
     }
 }
 
@@ -566,12 +551,15 @@ internal fun SwipeableMaterialRow(
     val danger = LocalSemanticColors.current.danger
     val rowFill = MaterialTheme.colorScheme.surfaceContainerHigh
     val currentOnDelete by rememberUpdatedState(onDelete)
+    // السحب لليمين دائماً (فيزيائياً) بغض النظر عن لغة التطبيق: في RTL هو EndToStart وفي LTR هو StartToEnd.
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val deleteValue = if (rtl) SwipeToDismissBoxValue.EndToStart else SwipeToDismissBoxValue.StartToEnd
     val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = { it == SwipeToDismissBoxValue.EndToStart },
+        confirmValueChange = { it == deleteValue },
         positionalThreshold = { total -> total * 0.4f }
     )
     LaunchedEffect(state.currentValue) {
-        if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
+        if (state.currentValue == deleteValue) {
             currentOnDelete()
             // إذا بقي الصف بعد ثانية ونصف فالحذف لم يتم (خطأ): نُرجع البطاقة لمكانها.
             delay(1_500)
@@ -586,7 +574,8 @@ internal fun SwipeableMaterialRow(
     SwipeToDismissBox(
         state = state,
         modifier = modifier.clip(shape),
-        enableDismissFromStartToEnd = false,
+        enableDismissFromStartToEnd = !rtl,
+        enableDismissFromEndToStart = rtl,
         gesturesEnabled = !isDragging,
         backgroundContent = {
             if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
@@ -595,7 +584,7 @@ internal fun SwipeableMaterialRow(
                         .fillMaxSize()
                         .background(danger.copy(alpha = 0.18f).compositeOver(rowFill))
                         .padding(horizontal = 22.dp),
-                    contentAlignment = Alignment.CenterEnd
+                    contentAlignment = if (rtl) Alignment.CenterEnd else Alignment.CenterStart
                 ) {
                     Icon(Icons.Outlined.Delete, contentDescription = null, tint = danger, modifier = Modifier.size(22.dp))
                 }

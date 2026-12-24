@@ -146,7 +146,9 @@ fun DebtsScreen(
     val showShareConfirm = remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(DebtFilter.ALL) }
     var sort by rememberSaveable { mutableStateOf(DebtSort.NEWEST) }
-    val groupExpanded = remember { mutableStateMapOf<String, Boolean>() }
+    // التوسيع محفوظ في الـ ViewModel: كل المجموعات مطوية افتراضياً، وما توسّعه يبقى
+    // أثناء التنقل فقط، وعند إغلاق التطبيق ترجع كلها مطوية.
+    val groupExpanded = viewModel.expandedGroups
     var openId by remember { mutableStateOf<String?>(null) }
     val haptics = LocalHapticFeedback.current
     val snackbarHost = remember { SnackbarHostState() }
@@ -399,7 +401,9 @@ fun DebtsScreen(
                     item(key = "stats") { StatsRow(shownPersons, shownDebts, shownAmount, shownCredit) }
                     groups.forEach { group ->
                         val collapsible = filter == DebtFilter.ALL
-                        val expanded = !collapsible || (groupExpanded[group.bucket.name] ?: (group.bucket != DebtBucket.OVERDUE))
+                        // افتراضياً: كل شي مطوي، إلا «اليوم» و«لاحقاً» فهم دايماً موسّعين.
+                        val defaultExpanded = group.bucket == DebtBucket.TODAY || group.bucket == DebtBucket.LATER
+                        val expanded = !collapsible || (groupExpanded[group.bucket.name] ?: defaultExpanded)
                         stickyHeader(key = "header_${group.bucket.name}", contentType = "header") {
                             GroupHeader(
                                 group = group,
@@ -827,7 +831,11 @@ private fun SwipeRevealRow(
         }
     }
 
-    LaunchedEffect(revealed, canSwipe) { settle(if (revealed && canSwipe) maxPx else 0f) }
+    // PERF: لا نطلق coroutine/نابض لكل صف عند أول تركيب (كان كل صف يشغّل حركة 0→0 عند توسيع مجموعة).
+    LaunchedEffect(revealed, canSwipe) {
+        val target = if (revealed && canSwipe) maxPx else 0f
+        if (pos != target) settle(target)
+    }
 
     val dragState = rememberDraggableState { delta ->
         settleJob?.cancel()

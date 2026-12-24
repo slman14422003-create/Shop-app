@@ -46,6 +46,7 @@ import com.shopmanager.app.data.performance.MotionSpecs
 fun MaterialsScreen(
     viewModel: MaterialsViewModel = viewModel(),
     onAddNew: () -> Unit = {},
+    onOpenMissingFinder: () -> Unit = {},
     // الأسعار تُحفظ تلقائياً (بلا زر): انظر autoSavePrices أدناه. onPricesTabActiveChanged
     // يبقى فقط لتسجيل استخدام تبويب الأسعار.
     onPricesTabActiveChanged: (Boolean) -> Unit = {},
@@ -237,6 +238,8 @@ fun MaterialsScreen(
                 onSearchQueryChange = { search = it },
                 pricesChangedCount = changedPricesCount,
                 onShowPriceList = { showPriceList = true },
+                onAddNew = onAddNew,
+                onOpenMissingFinder = onOpenMissingFinder,
                 scroll = topBarScroll
             )
             MaterialsMainSwitch(selected = tab, onSelect = { tab = it })
@@ -303,10 +306,10 @@ fun MaterialsScreen(
                         onClearAll = { showClearAllConfirm = true },
                         onEdit = { editingMaterial = it },
                         onDelete = { deleteWithUndo(listOf(it)) },
+                        // النجمة: ضغطة واحدة على مادة هامة تجعلها عادية (تنتقل للمواد العادية).
+                        // المادة لا تصير هامة من النجمة أبداً — فقط من شاشة تعديل المادة.
                         onToggleImportant = {
-                            val next = (it.level + 1) % 3
-                            if (next > 0 && it.level == 0) viewModel.recordImportant(it.name)
-                            viewModel.setLevel(it, next)
+                            if (it.level > 0) viewModel.setLevel(it, 0) else editingMaterial = it
                         },
                         groupOf = groupOf,
                         onAddNew = onAddNew,

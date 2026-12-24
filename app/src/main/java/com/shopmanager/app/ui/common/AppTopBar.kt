@@ -304,7 +304,7 @@ fun AppTopBar(
         TopBarAction(Icons.Default.Search, search.openLabel, { search.onActiveChange(true) })
     } else null
     val allActions = listOfNotNull(searchAction) + actions
-    val limit = maxIcons.coerceIn(2, 3)
+    val limit = maxIcons.coerceIn(2, 4)
     val needsMore = menu.isNotEmpty() || allActions.size > limit
     val shown = if (needsMore) allActions.take(limit - 1) else allActions
     val overflow = if (needsMore) allActions.drop(limit - 1) else emptyList()

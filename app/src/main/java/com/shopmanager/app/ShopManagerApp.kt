@@ -606,6 +606,7 @@ internal fun ShopManagerApp(
                         PAGE_MATERIALS -> MaterialsScreen(
                             viewModel = materialsViewModel,
                             onAddNew = { navController.safeNavigate(ROUTE_MATERIAL_CATALOG) },
+                            onOpenMissingFinder = { navController.safeNavigate(ROUTE_MISSING_FINDER) },
                             onPricesTabActiveChanged = { materialsPricesTabActive = it },
                             initialSearchQuery = pendingMaterialHighlight,
                             onInitialSearchConsumed = { pendingMaterialHighlight = null },

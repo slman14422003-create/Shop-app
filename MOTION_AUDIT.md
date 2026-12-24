@@ -15,3 +15,9 @@
 - HorizontalPager beyondViewportPageCount = 3: كل التبويبات مركّبة دائماً. خفضه يسبب تقطيعاً أول زيارة.
 - SharedTransitionLayout يلف NavHost كله (LookaheadScope): كلفة قياس إضافية.
 - بناء debug بلا R8 ولا baseline profile: دائماً أبطأ بكثير. احكم من release فقط.
+
+## تحديث ديسمبر 2026 (شاشات الديون والمواد)
+- DebtsScreen/SwipeRevealRow: كل صف كان يطلق نابض 0→0 عند أول تركيب (LaunchedEffect(revealed)). صار يتحرك فقط إذا اختلف الموضع عن الهدف.
+- MaterialsListSection: قائمة معرّفات المجموعة كانت تُبنى لكل صف (O(n²)) — تُحسب مرة لكل مجموعة.
+- الديون: المجموعات مطوية افتراضياً => صفوف أقل في أول إطار.
+- لم يُلمس: beyondViewportPageCount (warmPages) — يحتاج قياساً على جهاز release.
